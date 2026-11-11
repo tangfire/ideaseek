@@ -10,9 +10,6 @@ import type { RunFailureCategory } from '../experiment/spec.js';
 import { assessIdeaCard } from './card.js';
 import { hashIdeaSource, ideaDir, loadIdeaCard, loadWorkspaceMeta } from './workspace.js';
 import type { IdeaCheckReport } from './check.js';
-import { assertPlanMatchesSpec, readPlan } from './plan.js';
-import { assertNoveltyClear, readNoveltyReport } from './novelty.js';
-import { assertReviewClear, readLatestReview } from './review.js';
 
 /**
  * ExperimentSpec/RunResult wiring for ideas (plan §E, DATA_CONTRACTS): every
@@ -110,6 +107,13 @@ export async function buildIdeaSpec(
     extraNotes?: string[];
     /** Appended to the run command (e.g. --ablate <id>). */
     commandSuffix?: string[];
+    /**
+     * Plan-provided seeds (ARIS experiment-plan backend). The planner passes
+     * them explicitly because its artifact commits after the spec is built;
+     * later builds read the committed plan artifact instead, so plan and
+     * execution hash the same spec.
+     */
+    planSeeds?: number[];
   },
 ): Promise<BuildIdeaSpecResult> {
   const meta = await loadWorkspaceMeta(projectRoot, ideaId);
@@ -143,11 +147,23 @@ export async function buildIdeaSpec(
   const protocolId = await latestProtocolId(opts.runtime);
   const attempt = opts.attempt ?? 1;
 
-  // ARIS plan binding: a CURRENT plan's hash travels with the spec so every
-  // RunResult stays traceable to the claim map that promised it.
-  const plan = await readPlan(projectRoot, ideaId);
-  const planNote =
-    plan && plan.cardVersion === meta.currentVersion ? `plan:${plan.inputHash.slice(7, 19)}` : null;
+  // Seeds: a CURRENT ARIS experiment plan wins over config seeds (the plan
+  // is the idea's declared reproducibility contract); stale plans (idea
+  // revised since) and plan-less runs fall back to config/train.json.
+  const configSeeds = Array.isArray(config.seeds)
+    ? config.seeds.filter((s): s is number => typeof s === 'number' && Number.isInteger(s))
+    : [];
+  let planSeeds: number[] | null = opts.planSeeds ?? null;
+  if (!planSeeds) {
+    try {
+      const { loadPlanSeeds } = await import('../experiment/plan.js');
+      planSeeds = await loadPlanSeeds(opts.runtime, ideaId, meta.currentVersion);
+    } catch {
+      planSeeds = null;
+    }
+  }
+  const seeds =
+    planSeeds && planSeeds.length > 0 ? planSeeds : configSeeds.length > 0 ? configSeeds : [42];
 
   // Silent 主指标 change guard: when a protocol exists, its FIRST primary
   // metric (the 主指标) must appear in the spec. Secondary metrics and
@@ -177,15 +193,12 @@ export async function buildIdeaSpec(
         `idea-v:${meta.currentVersion}`,
         `idea-code:${codeHash ?? 'empty'}`,
         `attempt:${attempt}`,
-        ...(planNote ? [planNote] : []),
         ...(opts.extraNotes ?? []),
       ],
     },
     command: [...commandFor(config, opts.scale), ...(opts.commandSuffix ?? [])],
     metrics,
-    seeds: Array.isArray(config.seeds)
-      ? config.seeds.filter((s): s is number => typeof s === 'number' && Number.isInteger(s))
-      : [42],
+    seeds,
     resources: (() => {
       const res = (config.resources ?? {}) as { gpus?: unknown; memoryGiB?: unknown };
       return {
@@ -298,10 +311,6 @@ export interface RunIdeaExperimentOptions {
   timeoutMs: number;
   /** Resume from the last compatible checkpoint (refuses task-level recovery). */
   resume?: boolean;
-  /** Audited reason to proceed despite a current ABANDON novelty verdict. */
-  waiveNovelty?: string;
-  /** Audited reason to proceed despite a current failing review round. */
-  waiveReview?: string;
 }
 
 /** The subset of WorkflowDb the spec lifecycle needs (main runs + ablations). */
@@ -670,7 +679,6 @@ export async function runIdeaExperiment(
     runtime,
     attempt,
   });
-
   const prepared = await prepareSpecRecording(baseSpec, existing);
 
   // Idempotent: same spec already has a recorded result → do not re-run.
@@ -695,36 +703,6 @@ export async function runIdeaExperiment(
       statusAfter: after.status,
     };
   }
-
-  // Claim→metric accountability (runs only when a real execution happens —
-  // an already-recorded spec reports its result without re-litigating plans):
-  // a current plan's primaryMetric must be answered by this spec or the run
-  // is refused before any compute is spent.
-  const plan = await readPlan(projectRoot, ideaId);
-  assertPlanMatchesSpec(plan, baseSpec.metrics, {
-    ideaId,
-    cardVersion: meta.currentVersion,
-  });
-
-  // Novelty gate (capability 4): a current ABANDON verdict stops the run
-  // unless an audited --waive-novelty reason was provided (CLI records it).
-  const novelty = await readNoveltyReport(projectRoot, ideaId);
-  assertNoveltyClear(
-    novelty,
-    { ideaId, cardVersion: meta.currentVersion },
-    { waiveNovelty: opts.waiveNovelty },
-  );
-
-  // Independent-review gate (capability 5): a CURRENT failing review round
-  // stops the run unless waived with an audited reason (CLI records it).
-  const review = await readLatestReview(projectRoot, ideaId);
-  assertReviewClear(
-    review,
-    { ideaId, cardVersion: meta.currentVersion },
-    {
-      waiveReview: opts.waiveReview,
-    },
-  );
 
   // A real (re-)run needs the pre-analysis part of the graph: ANALYZING ideas
   // walk NEEDS_REVISION → IMPLEMENTING → check first; SMOKE_TESTED enters

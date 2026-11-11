@@ -102,177 +102,91 @@ function buildFakeOutput(request: HarnessTaskRequest, call: number): string {
     if (override != null) return override;
     return JSON.stringify({ candidates: [buildFakeIdeaCard()] });
   }
-  if (request.outputSchema === 'experiment-audit-v1') {
-    const override = process.env.IDEASEEK_FAKE_AUDIT_OUTPUT;
-    if (override != null) return override;
-    const context = JSON.parse(request.inputs[0]?.content ?? '{}') as {
-      ideaId?: string;
-      cardVersion?: number;
-    };
-    return JSON.stringify({
-      ideaId: context.ideaId ?? 'unknown',
-      cardVersion: context.cardVersion ?? 1,
-      overallVerdict: 'PASS',
-      checks: [
-        {
-          id: 'result-existence',
-          verdict: 'PASS',
-          detail: 'result metrics present in the bundle',
-          evidence: 'experiment.result.metrics',
-        },
-        {
-          id: 'score-normalization',
-          verdict: 'PASS',
-          detail: 'metrics match the plan primary metric naming',
-          evidence: 'plan.primaryMetric',
-        },
-      ],
-      claims: [],
-      summary: 'results are internally consistent with the recorded plan',
-    });
-  }
-  if (request.outputSchema === 'idea-review-v1') {
-    const override = process.env.IDEASEEK_FAKE_REVIEW_OUTPUT;
-    if (override != null) return override;
-    const context = JSON.parse(request.inputs[0]?.content ?? '{}') as {
-      ideaId?: string;
-      cardVersion?: number;
-      round?: number;
-    };
-    return JSON.stringify({
-      ideaId: context.ideaId ?? 'unknown',
-      cardVersion: context.cardVersion ?? 1,
-      round: context.round ?? 1,
-      score: 7,
-      verdict: 'ready',
-      summary: 'artifacts are consistent: metrics match the plan primary metric',
-      weaknesses: [{ severity: 'minor', text: 'single seed — widen before claiming' }],
-      questions: [],
-    });
-  }
-  if (request.outputSchema === 'novelty-check-v1') {
-    const override = process.env.IDEASEEK_FAKE_NOVELTY_OUTPUT;
-    if (override != null) return override;
-    const context = JSON.parse(request.inputs[0]?.content ?? '{}') as {
-      ideaId?: string;
-      cardVersion?: number;
-      candidateRefs?: string[];
-    };
-    const refs = Array.isArray(context.candidateRefs) ? context.candidateRefs : [];
-    const first = refs[0] ?? null;
-    return JSON.stringify({
-      ideaId: context.ideaId ?? 'unknown',
-      cardVersion: context.cardVersion ?? 1,
-      verdict: refs.length > 0 ? 'PROCEED_WITH_CAUTION' : 'PROCEED',
-      score: refs.length > 0 ? 7 : 8,
-      positioning: 'frame as a measurable reweighting improvement over the closest local candidate',
-      claims: [
-        {
-          claim: 'calibration-error reweighting beats sample-count weighting',
-          closestPaperRef: first,
-          overlap: 'both reweight client contributions',
-          delta: 'uses measured calibration error instead of sample counts',
-        },
-      ],
-      patents: [],
-      priorArtDegraded: true,
-      notes: ['local index only: no web tools available for patent search'],
-    });
-  }
-  if (request.outputSchema === 'ablation-plan-v1') {
-    const override = process.env.IDEASEEK_FAKE_ABLATION_PLAN_OUTPUT;
-    if (override != null) return override;
-    const context = JSON.parse(request.inputs[0]?.content ?? '{}') as {
-      ideaId?: string;
-      cardVersion?: number;
-    };
-    const card = JSON.parse(request.inputs[1]?.content ?? '{}') as {
-      componentNecessity?: { component?: string; role?: string }[];
-      minimalExperiment?: { ablations?: string[] };
-    };
-    const entries: Record<string, unknown>[] = [];
-    for (const component of card.componentNecessity ?? []) {
-      if (component.role !== 'necessary-mechanism' || !component.component) continue;
-      entries.push({
-        name: `w/o ${component.component}`,
-        kind: 'component',
-        target: component.component,
-        whatItTests: `whether ${component.component} carries the mechanism`,
-        expectedOutcome: `removing ${component.component} degrades the primary metric`,
-        // Deliberately AFTER the card ablation so tests can prove the plan
-        // reorders the derived matrix (derive order puts components first).
-        priority: 3,
-      });
-    }
-    for (const [index, label] of (card.minimalExperiment?.ablations ?? []).entries()) {
-      entries.push({
-        name: label,
-        kind: 'card-ablation',
-        target: label,
-        whatItTests: `the declared ablation "${label}"`,
-        expectedOutcome: `removing ${label} removes the gain`,
-        priority: index + 1,
-      });
-    }
-    entries.push({
-      name: 'learning-rate sensitivity',
-      kind: 'hyperparameter',
-      target: null,
-      whatItTests: 'whether the gain survives lr variation',
-      expectedOutcome: 'gain persists across lr ∈ {0.5x, 2x}',
-      priority: 4,
-    });
-    return JSON.stringify({
-      ideaId: context.ideaId ?? 'unknown',
-      cardVersion: context.cardVersion ?? 1,
-      entries,
-      coverageAssessment:
-        'component ablations discriminate the mechanism chain; hyperparameter entry guards robustness',
-      unnecessary: [],
-      suggestedOrder: entries.map((entry) => String(entry.name)),
-      estimatedGpuMinutes: 10,
-    });
-  }
   if (request.outputSchema === 'experiment-plan-v1') {
+    // Test hook: raw override exercises plan parse/validation failure paths.
     const override = process.env.IDEASEEK_FAKE_PLAN_OUTPUT;
     if (override != null) return override;
-    const context = JSON.parse(request.inputs[0]?.content ?? '{}') as {
-      ideaId?: string;
-      cardVersion?: number;
-    };
-    const card = JSON.parse(request.inputs[1]?.content ?? '{}') as {
-      minimalExperiment?: { metrics?: string[] };
-    };
-    const metrics =
-      Array.isArray(card.minimalExperiment?.metrics) && card.minimalExperiment.metrics.length > 0
-        ? card.minimalExperiment.metrics
-        : ['loss'];
-    return JSON.stringify({
-      ideaId: context.ideaId ?? 'unknown',
-      cardVersion: context.cardVersion ?? 1,
-      primaryMetric: metrics[0],
-      claimMap: [
-        {
-          claim: 'the intervention improves the primary metric against the baseline',
-          evidence: 'IdeaCard mechanismChain + paperEvidence',
-        },
-      ],
-      blocks: [
-        {
-          name: 'main smoke',
-          scale: 'smoke',
-          metrics,
-          successCriteria: 'primary metric improves across seeds',
-          failureModes: ['no improvement across seeds', 'variance explosion'],
-        },
-      ],
-      runOrder: ['M0 smoke', 'M1 quick'],
-      computeBudget: { gpuMinutes: 10 },
-      risks: ['seed variance'],
-      checklist: ['idea check passed'],
-    });
+    return JSON.stringify(buildFakeExperimentPlan(request));
   }
   return buildFakeCard(request, call);
+}
+
+/**
+ * Deterministic claim-driven plan that passes parseExperimentPlan guards:
+ * one MUST-RUN anchor (smoke run, quick data tier), a nice-to-have block,
+ * 3 seeds (ARIS DEFAULT_SEEDS) and a budget inside the fixture card ceiling
+ * (maxGpuMinutes: 120). Metrics come from the idea context (card metric +
+ * protocol primaries) so the plan stays coherent with the spec it plans.
+ */
+function buildFakeExperimentPlan(request: HarnessTaskRequest): Record<string, unknown> {
+  let cardMetric = 'accuracy';
+  const directions = new Map<string, 'higher' | 'lower'>();
+  try {
+    const context = JSON.parse(request.inputs[0]?.content ?? '{}') as {
+      minimalExperiment?: { metrics?: unknown };
+      protocol?: { primaryMetrics?: { name?: unknown; direction?: unknown }[] };
+      budget?: { maxGpuMinutes?: unknown };
+    };
+    const first = Array.isArray(context.minimalExperiment?.metrics)
+      ? context.minimalExperiment.metrics[0]
+      : null;
+    if (typeof first === 'string' && first) cardMetric = first;
+    for (const metric of context.protocol?.primaryMetrics ?? []) {
+      if (
+        typeof metric.name === 'string' &&
+        (metric.direction === 'higher' || metric.direction === 'lower')
+      ) {
+        directions.set(metric.name, metric.direction);
+      }
+    }
+  } catch {
+    // no context — defaults apply
+  }
+  const metricNames = [...new Set([cardMetric, ...directions.keys()])];
+  const metrics = metricNames.map((name) => ({
+    name,
+    direction: directions.get(name) ?? ('higher' as const),
+  }));
+
+  return {
+    problem: 'non-IID clients diverge under uniform aggregation',
+    thesis: 'drift-proportional reweighting reduces worst-client drift',
+    claims: [
+      {
+        claimId: 'c1',
+        statement: 'reweighting clients by measured drift improves worst-client recall',
+        linkedBlocks: ['b1-anchor'],
+      },
+    ],
+    blocks: [
+      {
+        blockId: 'b1-anchor',
+        name: 'anchor result',
+        claimTested: 'c1',
+        priority: 'MUST-RUN',
+        scale: 'smoke',
+        dataScale: 'quick',
+        metrics,
+        successCriterion: 'beats the uniform-weight baseline on the smoke slice',
+        failureInterpretation: 'hypothesis unsupported at this scale',
+      },
+      {
+        blockId: 'b2-diagnosis',
+        name: 'failure diagnosis',
+        claimTested: 'c1',
+        priority: 'NICE-TO-HAVE',
+        scale: 'quick',
+        dataScale: 'quick',
+        metrics,
+        successCriterion: 'variance drops across seeds',
+        failureInterpretation: 'report as diagnosis, not support',
+      },
+    ],
+    runOrder: ['b1-anchor', 'b2-diagnosis'],
+    seeds: [42, 200, 201],
+    budgetMinutes: 90,
+    risks: [{ risk: 'seed variance on tiny slices', mitigation: 'report 3-seed spread' }],
+  };
 }
 
 /**
