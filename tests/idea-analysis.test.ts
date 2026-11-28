@@ -728,3 +728,54 @@ describe('advanceAnalysisPhase (the platform records what it is doing, not what 
     ).toBe('INVALID_RUN');
   }, 120_000);
 });
+
+describe('zero variance gates the supported verdict (evidence-tier-v1)', () => {
+  const supportedInput = (overrides: Partial<AnalysisInput> = {}): AnalysisInput =>
+    baseInput({
+      ablations: [
+        {
+          ablationId: 'w-o-calibration-probe',
+          label: 'w/o calibration probe',
+          removeComponent: 'calibration probe',
+          spec: spec({ specId: 'idea-x-abl-w-o-calibration-probe' }),
+          result: result({ metrics: [{ name: 'rare-class recall', value: 0.4 }] }),
+        },
+      ],
+      ...overrides,
+    });
+
+  it('identical values under declared seeds block supported until waived', () => {
+    const blocked = analyzeIdea(supportedInput({ zeroVariance: true, observedSeeds: 2 }));
+    expect(blocked.verdict).toBe('inconclusive');
+    expect(blocked.coverage.missing.join(' ')).toContain('zero variance');
+    expect(blocked.evidenceTier).toMatchObject({
+      contract: 'evidence-tier-v1',
+      zeroVariance: true,
+      waived: false,
+      observedSeeds: 2,
+    });
+
+    const waived = analyzeIdea(
+      supportedInput({ zeroVariance: true, observedSeeds: 2, zeroVarianceWaived: true }),
+    );
+    expect(waived.verdict).toBe('supported');
+    expect(waived.coverage.missing.join(' ')).not.toContain('zero variance');
+    expect(waived.evidenceTier).toMatchObject({ zeroVariance: true, waived: true });
+  });
+
+  it('reports varianceUnknown as a fact without blocking (judgment belongs to the agent)', () => {
+    const analysis = analyzeIdea(supportedInput({ varianceUnknown: true, observedSeeds: 2 }));
+    expect(analysis.verdict).toBe('supported');
+    expect(analysis.evidenceTier?.varianceUnknown).toBe(true);
+  });
+
+  it('derives the tier label from the scales actually run', () => {
+    expect(analyzeIdea(supportedInput({ scalesRun: ['smoke', 'quick'] })).evidenceTier?.tier).toBe(
+      'quick',
+    );
+    expect(
+      analyzeIdea(supportedInput({ scalesRun: ['smoke', 'quick', 'standard'] })).evidenceTier?.tier,
+    ).toBe('standard');
+    expect(analyzeIdea(supportedInput({ scalesRun: ['smoke'] })).evidenceTier?.tier).toBe('smoke');
+  });
+});

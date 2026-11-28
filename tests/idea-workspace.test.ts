@@ -618,6 +618,43 @@ describe('ideaseek idea workspace (CLI)', () => {
     expect(ok.code, ok.stderr).toBe(0);
   }, 60_000);
 
+  it('refuses SUPPORTED while analysis reports unwaived zero variance, then accepts a waiver', async () => {
+    const cardPath = await writeCard(project, 'card-zv.json', makeCard('zv-gate'));
+    expect(
+      (await runCli(project, ['idea', 'create', 'zv-gate', '--from-card', cardPath])).code,
+    ).toBe(0);
+    for (const status of ['IMPLEMENTING', 'SMOKE_TESTED', 'RUNNING', 'ANALYZING'] as const) {
+      const step = await runCli(project, ['idea', 'set-status', 'zv-gate', status]);
+      expect(step.code, step.stderr).toBe(0);
+    }
+    const analysisPath = join(project, 'ideas', 'zv-gate', 'analysis.json');
+    await writeFile(
+      analysisPath,
+      JSON.stringify({
+        verdict: 'supported',
+        evidenceTier: {
+          contract: 'evidence-tier-v1',
+          tier: 'quick',
+          observedSeeds: 2,
+          zeroVariance: true,
+          varianceUnknown: false,
+          waived: false,
+        },
+      }),
+      'utf8',
+    );
+    const refused = await runCli(project, ['idea', 'set-status', 'zv-gate', 'SUPPORTED']);
+    expect(refused.code).not.toBe(0);
+    expect(refused.stderr).toContain('zero variance');
+
+    // The waiver (recorded by analyze --waive-zero-variance) lifts the gate.
+    const waived = JSON.parse(await readFile(analysisPath, 'utf8')) as Record<string, unknown>;
+    (waived.evidenceTier as Record<string, unknown>).waived = true;
+    await writeFile(analysisPath, JSON.stringify(waived), 'utf8');
+    const ok = await runCli(project, ['idea', 'set-status', 'zv-gate', 'SUPPORTED']);
+    expect(ok.code, ok.stderr).toBe(0);
+  }, 60_000);
+
   it('enforces lifecycle transitions and reasons through the CLI', async () => {
     const cardPath = await writeCard(project, 'card.json', makeCard('calib-reweight'));
     await runCli(project, ['idea', 'create', 'calib-reweight', '--from-card', cardPath]);

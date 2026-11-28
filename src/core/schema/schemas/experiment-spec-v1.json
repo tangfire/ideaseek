@@ -55,6 +55,7 @@
       }
     },
     "seeds": { "type": "array", "minItems": 1, "items": { "type": "integer" } },
+    "scale": { "type": "string", "enum": ["smoke", "quick", "standard", "full"] },
     "resources": { "type": "object" },
     "budget": { "type": "object" },
     "protocolId": { "type": ["string", "null"] },

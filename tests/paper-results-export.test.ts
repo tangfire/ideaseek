@@ -155,3 +155,33 @@ describe('sourceKind and ablation exclusion', () => {
     expect(filtered.inputHash).not.toBe(all.inputHash);
   });
 });
+
+describe('structured scale and zero-variance flags', () => {
+  it('reads the top-level scale first and flags grouped multi-seed rows', () => {
+    const spec = (specId: string, extra: Record<string, unknown> = {}) => ({
+      specId,
+      idea: { ideaId: 'i' },
+      seeds: [42, 43],
+      scale: 'quick',
+      ...extra,
+    });
+    const ok = (value: number) => ({ status: 'succeeded', metrics: [{ name: 'm', value }] });
+    const built = buildPaperResults(
+      [
+        // Top-level quick must beat the stale smoke note (plan-shaped specs
+        // used to export as "unknown" because only notes were read).
+        { spec: spec('a', { environment: { notes: ['scale:smoke'] } }), result: ok(1) },
+        { spec: spec('b'), result: ok(1) }, // identical values + seeds ≥2 → grouped
+        { spec: spec('c', { seeds: [42], scale: 'smoke' }), result: ok(9) },
+      ],
+      1_760_000_000_000,
+    );
+    const byId = new Map(built.rows.map((r) => [r.specId, r]));
+    expect(byId.get('a')!.scale).toBe('quick');
+    expect(byId.get('a')!.zeroVariance).toBe(true);
+    expect(byId.get('b')!.zeroVariance).toBe(true);
+    expect(byId.get('c')!.zeroVariance).toBe(false); // single seed, distinct value
+    // The integrity group still sees all rows regardless of the flag.
+    expect(built.identicalValueGroups[0]?.specIds).toEqual(['a', 'b']);
+  });
+});

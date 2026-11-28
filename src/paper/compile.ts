@@ -18,6 +18,35 @@ import type { Manuscript } from './write.js';
  * therefore reported every figure `--place-figures` had just inserted as
  * missing, and blocked the compile it was meant to clear.
  */
+/**
+ * Evidence-tier gate (owner ruling: smoke blocks, quick watermarks). The
+ * facts are mechanical — which tier the own-method results ran at, and
+ * whether a quick-only manuscript says so — while "is this evidence enough
+ * science" stays with the reviewer agent. No own-method results → nothing
+ * to judge here (a theory paper compiles; the plan gates handle claims).
+ */
+export function evidenceTierBlockers(
+  results: { rows: { sourceKind: string; status: string; scale: string }[] } | null,
+  mainText: string,
+): string[] {
+  if (!results) return [];
+  const own = results.rows.filter((row) => row.sourceKind === 'own' && row.status === 'succeeded');
+  if (own.length === 0) return [];
+  const hasQuickOrAbove = own.some((row) => ['quick', 'standard', 'full'].includes(row.scale));
+  if (!hasQuickOrAbove) {
+    return [
+      'evidence tier: every own-method result is smoke-tier — smoke experiments cannot back a compiled paper; run: ideaseek idea experiment <ideaId> --scale quick (or standard), then rerun: ideaseek paper compile',
+    ];
+  }
+  const allQuick = own.every((row) => row.scale === 'quick');
+  if (allQuick && !mainText.includes('Evidence tier:')) {
+    return [
+      'evidence tier: quick-only evidence requires an explicit statement in the manuscript — add the line "Evidence tier: quick — results come from quick-scale experiments, not standard/full" (the paper write context provides it), then rerun: ideaseek paper compile',
+    ];
+  }
+  return [];
+}
+
 export function findUnplacedFigures(
   mainTexText: string,
   plan: {
@@ -854,6 +883,32 @@ export async function compileManuscript(
       compiledAt: opts.now ?? Date.now(),
     };
     return { report, mainPath: join(root, 'paper', 'main.tex'), placement };
+  }
+
+  // Evidence-tier gate: smoke-only evidence refuses to compile; quick-only
+  // evidence compiles only when the manuscript carries the tier statement.
+  {
+    const { readPaperResults } = await import('./results-export.js');
+    const tierBlockers = evidenceTierBlockers(await readPaperResults(root), mainTexText);
+    if (tierBlockers.length > 0) {
+      const report: CompileReport = {
+        status: 'blocked',
+        venue: manuscript.venue,
+        template: assembled.template,
+        engine: 'pdflatex',
+        buildCommand: [],
+        attempts: 0,
+        exitCode: null,
+        pdfPath: null,
+        pageCount: null,
+        logTail: '',
+        blockers: tierBlockers,
+        skill: skillMeta,
+        manuscriptInputHash: stored.inputHash,
+        compiledAt: opts.now ?? Date.now(),
+      };
+      return { report, mainPath: join(root, 'paper', 'main.tex'), placement };
+    }
   }
 
   const buildCommand = [

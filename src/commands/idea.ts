@@ -3487,12 +3487,22 @@ export function registerIdeaCommand(program: Command): void {
       're-ask the direction audit even when this exact protocol was already audited',
       false,
     )
+    .option(
+      '--waive-zero-variance',
+      'acknowledge identical metric values under declared seeds (records a Decision; use only when the pipeline is genuinely deterministic)',
+      false,
+    )
     .option('--json', 'machine-readable output')
     .action(
       action(
         async (
           ideaId: string,
-          opts: { harness?: string; json?: boolean; forceDirections?: boolean },
+          opts: {
+            harness?: string;
+            json?: boolean;
+            forceDirections?: boolean;
+            waiveZeroVariance?: boolean;
+          },
         ) => {
           const root = await openRoot();
           const { ProjectRuntime } = await import('../workflow/runtime.js');
@@ -3519,7 +3529,20 @@ export function registerIdeaCommand(program: Command): void {
               runtime.db,
               declaredMetricNames,
               declaredMetrics,
+              { zeroVarianceWaived: opts.waiveZeroVariance === true },
             );
+            if (opts.waiveZeroVariance === true && analysis.evidenceTier?.zeroVariance) {
+              // The waiver is an audited decision, not a silent flag flip.
+              const { parseAutonomyMode, recordDecision } = await import('../workflow/autonomy.js');
+              const autonomy = parseAutonomyMode(runtime.config.policy.autonomyMode);
+              await recordDecision(runtime.db, runtime.project.id, {
+                action: 'waive-zero-variance',
+                target: ideaId,
+                mode: autonomy,
+                reason:
+                  'zero variance acknowledged via --waive-zero-variance: identical metric values under declared seeds accepted as deterministic-pipeline behaviour',
+              });
+            }
 
             // The comparability of the numbers is a judgement, so it is asked of
             // an agent working from the vendored ARIS analyze-results skill; the

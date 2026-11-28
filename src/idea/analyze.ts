@@ -611,6 +611,31 @@ export async function collectAnalysisInput(
     collectSeeds(asSpec(doc.spec), asResult(doc.result));
   }
 
+  // Evidence-tier facts (evidence-tier-v1): the deterministic-collapse
+  // signal the seeds gate enforces. Identical metric values across
+  // succeeded runs that declared different seeds — or a reported stdev of
+  // exactly zero — mean one observation wearing two hats. With ≥2 seeds
+  // but no per-seed spread anywhere, variance simply cannot be
+  // established: reported as a fact for the evidence-strength judge, not
+  // silently counted as diversity.
+  const mainMetrics = main && main.result.status === 'succeeded' ? (main.result.metrics ?? []) : [];
+  const reportedStdev = mainMetrics.filter(
+    (metric) => typeof metric.stdev === 'number' && Number.isFinite(metric.stdev),
+  );
+  const zeroStdev = reportedStdev.some((metric) => metric.stdev === 0);
+  const mirrorFingerprints = new Set(
+    succeededMains.map((mirror) =>
+      [...(mirror.result?.metrics ?? [])]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((metric) => `${metric.name}=${metric.value}`)
+        .join(';'),
+    ),
+  );
+  const mirrorCollapse =
+    succeededMains.length >= 2 && mirrorFingerprints.size === 1 && observedSeeds.size >= 2;
+  const zeroVariance = zeroStdev || mirrorCollapse;
+  const varianceUnknown = observedSeeds.size >= 2 && !zeroVariance && reportedStdev.length === 0;
+
   return {
     selection,
     ideaId,
@@ -631,6 +656,9 @@ export async function collectAnalysisInput(
     scalesRun: [...scales].sort(),
     datasetsRun: [...datasets].sort(),
     seedsCount: observedSeeds.size,
+    observedSeeds: observedSeeds.size,
+    zeroVariance,
+    varianceUnknown,
     failures,
     resources,
   };
@@ -652,6 +680,7 @@ export async function runAnalysis(
   db: RegistryLike,
   protocolMetricNames: string[] = [],
   protocolMetrics?: DeclaredMetric[],
+  opts: { zeroVarianceWaived?: boolean } = {},
 ): Promise<AnalysisOutcome> {
   const input = await collectAnalysisInput(
     projectRoot,
@@ -660,6 +689,7 @@ export async function runAnalysis(
     protocolMetricNames,
     protocolMetrics,
   );
+  if (opts.zeroVarianceWaived) input.zeroVarianceWaived = true;
   const analysis = analyzeIdea(input);
   const paths = await persistAnalysis(projectRoot, analysis);
   return { analysis, paths };

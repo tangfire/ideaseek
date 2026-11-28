@@ -177,6 +177,13 @@ export interface WriteContext {
    * the real, hashable sources it may cite.
    */
   papers: string[];
+  /**
+   * Mechanical evidence-tier requirement from results.json (null when
+   * nothing applies): quick-only papers must carry the tier statement the
+   * compile gate checks; smoke-only papers are told compile will refuse.
+   * The judgment "is this evidence enough science" stays with the reviewer.
+   */
+  evidenceNote: string | null;
 }
 
 export async function collectWriteContext(root: string): Promise<WriteContext> {
@@ -225,7 +232,32 @@ export async function collectWriteContext(root: string): Promise<WriteContext> {
   } catch {
     papers = [];
   }
-  return { plan, snapshot, question: snapshot.question, papers };
+  // Evidence-tier requirement (mechanical): the compile gate refuses
+  // smoke-only papers, and quick-only papers without the tier statement —
+  // tell the writer up front instead of failing at compile time.
+  let evidenceNote: string | null = null;
+  try {
+    const { readPaperResults } = await import('./results-export.js');
+    const results = await readPaperResults(root);
+    const own =
+      results?.rows.filter((row) => row.sourceKind === 'own' && row.status === 'succeeded') ?? [];
+    if (own.length > 0) {
+      const scales = new Set(own.map((row) => row.scale));
+      const hasQuickOrAbove = [...scales].some((scale) =>
+        ['quick', 'standard', 'full'].includes(scale),
+      );
+      if (!hasQuickOrAbove) {
+        evidenceNote =
+          'smoke-only own-method evidence: `ideaseek paper compile` will REFUSE until quick/standard experiments exist — run: ideaseek idea experiment <ideaId> --scale quick';
+      } else if ([...scales].every((scale) => scale === 'quick')) {
+        evidenceNote =
+          'quick-only own-method evidence: your manuscript MUST contain this exact line (compile refuses without it): Evidence tier: quick — results come from quick-scale experiments, not standard/full';
+      }
+    }
+  } catch {
+    evidenceNote = null;
+  }
+  return { plan, snapshot, question: snapshot.question, papers, evidenceNote };
 }
 
 function renderWriteContext(context: WriteContext): string {
@@ -260,11 +292,14 @@ function renderWriteContext(context: WriteContext): string {
   } else {
     lines.push('Comparison methods: none registered — a comparison table has nothing to compare');
   }
+  if (context.evidenceNote) {
+    lines.push(`Evidence tier requirement: ${context.evidenceNote}`);
+  }
   if (context.snapshot.experiments.length > 0) {
     lines.push('Experiment results (cite by specId in section sources):');
     for (const entry of context.snapshot.experiments) {
       lines.push(
-        `  - ${entry.specId} v${entry.version} [${entry.status}]` +
+        `  - ${entry.specId} v${entry.version} [${entry.status}] scale=${entry.scale ?? 'unknown'}` +
           (entry.metrics.length > 0
             ? ` ${entry.metrics.map((metric) => `${metric.name}=${metric.value}`).join(', ')}`
             : ''),

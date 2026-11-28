@@ -556,9 +556,17 @@ export async function setIdeaStatus(
     // Existence only here; the evidence-strength judgment itself is an
     // agent artifact (later gate), and analysis.json is what analyze writes.
     let verdict: unknown;
+    let zeroVariance = false;
+    let waived = false;
     try {
       const text = await readFile(join(ideaDir(projectRoot, ideaId), 'analysis.json'), 'utf8');
-      verdict = (JSON.parse(text) as { verdict?: unknown }).verdict;
+      const parsed = JSON.parse(text) as {
+        verdict?: unknown;
+        evidenceTier?: { zeroVariance?: unknown; waived?: unknown };
+      };
+      verdict = parsed.verdict;
+      zeroVariance = parsed.evidenceTier?.zeroVariance === true;
+      waived = parsed.evidenceTier?.waived === true;
     } catch {
       verdict = undefined;
     }
@@ -566,6 +574,14 @@ export async function setIdeaStatus(
       throw new IdeaseekError(
         'INVALID_STATE',
         `${ideaId} has no recorded analysis verdict — run: ideaseek idea analyze ${ideaId} (SUPPORTED is recorded by analysis, not set by hand)`,
+      );
+    }
+    if (zeroVariance && !waived) {
+      // Ruling: identical results under declared seeds block SUPPORTED until
+      // the waiver records WHY determinism is acceptable (a Decision).
+      throw new IdeaseekError(
+        'INVALID_STATE',
+        `${ideaId} analysis reports zero variance (identical metric values under declared seeds) — rerun: ideaseek idea analyze ${ideaId} --waive-zero-variance with a reason, or fix the run so seeds produce distinct observations`,
       );
     }
   }

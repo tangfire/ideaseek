@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assembleLaTeXProject,
   classifyCompileFailure,
+  evidenceTierBlockers,
   extractPageCount,
   findUnplacedFigures,
   findUnresolvedReferences,
@@ -164,6 +165,38 @@ describe('compile helpers', () => {
       findUnplacedFigures('', { ...plan, manualRemaining: ['Architecture diagram', 'Table 1'] }),
     ).toEqual(['Fig 1', 'Fig 2']);
     expect(findUnplacedFigures('', { figures: { figures: [{ id: 'Fig 9' }] } })).toEqual(['Fig 9']);
+  });
+
+  it('evidence tier gate: smoke-only refuses, quick-only needs the statement, above passes', () => {
+    const row = (sourceKind: string, scale: string) => ({ sourceKind, status: 'succeeded', scale });
+    const results = (rows: { sourceKind: string; status: string; scale: string }[]) => ({ rows });
+
+    // No results file or no own-method rows → nothing to judge here.
+    expect(evidenceTierBlockers(null, '')).toEqual([]);
+    expect(evidenceTierBlockers(results([row('baseline', 'smoke')]), '')).toEqual([]);
+
+    // Smoke-only own evidence cannot back a compiled paper.
+    const smoke = evidenceTierBlockers(results([row('own', 'smoke')]), '');
+    expect(smoke).toHaveLength(1);
+    expect(smoke[0]).toContain('--scale quick');
+
+    // Quick-only compiles only with the explicit tier statement.
+    const quick = results([row('own', 'quick')]);
+    const missingStatement = evidenceTierBlockers(quick, '\\section{Intro}');
+    expect(missingStatement).toHaveLength(1);
+    expect(missingStatement[0]).toContain('Evidence tier: quick');
+    expect(
+      evidenceTierBlockers(
+        quick,
+        'Evidence tier: quick — results come from quick-scale experiments, not standard/full',
+      ),
+    ).toEqual([]);
+
+    // Standard (or a mix reaching standard) passes without the statement.
+    expect(evidenceTierBlockers(results([row('own', 'standard')]), '')).toEqual([]);
+    expect(
+      evidenceTierBlockers(results([row('own', 'quick'), row('own', 'standard')]), ''),
+    ).toEqual([]);
   });
 
   it('demotes a successful build whose log carries unresolved references', () => {

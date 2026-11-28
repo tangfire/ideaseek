@@ -40,6 +40,13 @@ export interface PaperResultRow {
   scale: string;
   status: string;
   seeds: number[];
+  /**
+   * Declared ≥2 seeds while this row's metric values are indistinguishable
+   * from another recorded run (a member of identicalValueGroups) — the
+   * deterministic-collapse signal, reported here so tables can say it out
+   * loud; the analysis-side gate makes the same fact from the mirrors.
+   */
+  zeroVariance: boolean;
   metrics: { name: string; identifier: string; value: number }[];
   codeHash: string | null;
   dataSnapshotId: string | null;
@@ -81,6 +88,8 @@ interface SpecSource {
   comparisonIds?: unknown;
   metrics?: { name?: unknown }[];
   seeds?: unknown;
+  /** Structured evidence tier (newer specs); notes carry the legacy value. */
+  scale?: unknown;
   environment?: { notes?: unknown };
   codeCommit?: unknown;
   dataSnapshotId?: unknown;
@@ -90,6 +99,11 @@ interface SpecSource {
 }
 
 function scaleOf(spec: SpecSource): string {
+  // Top-level `scale` first (structurally recorded), notes as the legacy
+  // fallback — reading only notes made every plan-shaped spec export as
+  // "unknown", which hid the evidence tier exactly where the paper reads it.
+  const top = (spec as { scale?: unknown }).scale;
+  if (typeof top === 'string' && top) return top;
   const notes = spec.environment?.notes;
   if (!Array.isArray(notes)) return 'unknown';
   const note = notes.find((entry) => String(entry).startsWith('scale:'));
@@ -165,6 +179,7 @@ export function buildPaperResults(
       scale: scaleOf(spec),
       status: String(result?.status ?? 'no-result'),
       seeds: Array.isArray(spec.seeds) ? spec.seeds.map(Number) : [],
+      zeroVariance: false, // computed below, once the identical-value groups exist
       metrics: metrics
         .filter((metric) => typeof metric?.value === 'number' && Number.isFinite(metric.value))
         .map((metric) => ({
@@ -190,6 +205,10 @@ export function buildPaperResults(
       metrics: row.metrics.map((metric) => ({ name: metric.name, value: metric.value })),
     })),
   );
+  const groupedSpecIds = new Set(identicalValueGroups.flatMap((group) => group.specIds));
+  for (const row of nonEmpty) {
+    row.zeroVariance = row.seeds.length >= 2 && groupedSpecIds.has(row.specId);
+  }
 
   const visible = opts.excludeAblations
     ? nonEmpty.filter((row) => row.sourceKind !== 'ablation')

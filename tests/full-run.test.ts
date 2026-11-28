@@ -280,7 +280,16 @@ async function setupApprovedFullProject(dir: string): Promise<void> {
   await seedBaseline(dir, 'base-fedavg', 'scale:smoke');
   await seedBaseline(dir, 'repro-fedavg-quick', 'scale:quick');
 
-  const analyze = await runCli(dir, ['idea', 'analyze', 'alpha', '--json']);
+  // The fake harness is deterministic across scales: identical values are
+  // the zero-variance collapse the gate flags — waive through the audited
+  // flag so this fixture exercises the Decision path too.
+  const analyze = await runCli(dir, [
+    'idea',
+    'analyze',
+    'alpha',
+    '--waive-zero-variance',
+    '--json',
+  ]);
   expect(analyze.code, analyze.stdout + analyze.stderr).toBe(0);
   const analysis = JSON.parse(analyze.stdout) as { analysis: { verdict: string } };
   expect(analysis.analysis.verdict, analyze.stdout).toBe('supported');

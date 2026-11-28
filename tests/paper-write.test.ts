@@ -60,6 +60,7 @@ function writeContext(planVenue: string | null = null): WriteContext {
     },
     question: 'q',
     papers: ['papers/2111.10487.pdf', 'papers/2306.01334.pdf'],
+    evidenceNote: null,
   };
 }
 

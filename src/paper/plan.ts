@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sha256OfFile, sha256Of } from '../core/hash.js';
 import { IdeaseekError } from '../core/errors.js';
-import { stableJson } from '../experiment/spec.js';
+import { stableJson, specScaleOf } from '../experiment/spec.js';
 import type { LoadedArisSkill } from '../aris/skill.js';
 import { renderArisSkill } from '../aris/skill.js';
 import { assertAgainstSchema } from '../core/schema/index.js';
@@ -237,6 +237,8 @@ export interface PaperPlanSnapshot {
     specId: string;
     version: number;
     status: string;
+    /** Evidence tier the run executed at (older snapshots may omit it). */
+    scale?: string;
     metrics: { name: string; value: number }[];
   }[];
   ideas: { ideaId: string; verdict: string | null }[];
@@ -327,6 +329,7 @@ export async function collectPaperPlanSnapshot(root: string): Promise<PaperPlanS
             specId: doc.specId,
             version: doc.version,
             status: doc.status,
+            scale: specScaleOf(doc.spec as { scale?: unknown; environment?: unknown }) ?? 'unknown',
             metrics,
           };
         })

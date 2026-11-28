@@ -192,6 +192,7 @@ export async function buildIdeaSpec(
   const spec: ExperimentSpec = {
     specId: opts.specIdOverride ?? `idea-${ideaId}`,
     version: 1, // caller rewrites after hash comparison
+    scale: opts.scale,
     idea: { ideaId, version: meta.currentVersion },
     comparisonIds: card.nearestComparisons.map((item) => item.methodId),
     // Bind the idea's source hash as the code commit so exported results
@@ -770,7 +771,11 @@ export function parseMetricsOutput(
   if (exitCode !== 0 || timedOut) return { metrics, baselines, parseFailure: null };
   const lines = out.split(/\r?\n/).filter((line) => line.trim());
   const asResult = (value: unknown): ParsedMetricsOutput | null => {
-    const candidate = value as { metrics?: Record<string, unknown>; scale?: unknown; baselines?: unknown } | null;
+    const candidate = value as {
+      metrics?: Record<string, unknown>;
+      scale?: unknown;
+      baselines?: unknown;
+    } | null;
     return candidate && typeof candidate.metrics === 'object' && candidate.metrics
       ? candidate
       : null;

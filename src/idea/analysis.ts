@@ -234,6 +234,14 @@ export interface AnalysisInput {
   datasetsRun: string[];
   /** Seeds declared on the main spec. */
   seedsCount: number;
+  /** Evidence-tier facts (evidence-tier-v1), computed by collectAnalysisInput. */
+  observedSeeds?: number;
+  /** All recorded runs with ≥2 seeds produced identical metric values. */
+  zeroVariance?: boolean;
+  /** Seeds ≥2 but no per-seed spread recorded — variance cannot be established. */
+  varianceUnknown?: boolean;
+  /** Researcher acknowledged zero variance via --waive-zero-variance (Decision recorded). */
+  zeroVarianceWaived?: boolean;
   /** Every failed result seen (main + ablations), kept — never deleted. */
   failures: FailureObservation[];
   /** Resource usage records (specId → gpuMinutes/peakMemory if reported). */
@@ -270,6 +278,19 @@ export interface IdeaAnalysis {
     seeds: number;
     /** Scenario/scale gaps blocking a stronger verdict. */
     missing: string[];
+  };
+  /**
+   * evidence-tier-v1: the mechanical evidence facts the ladder enforced,
+   * persisted with the verdict so downstream gates (set-status SUPPORTED,
+   * paper compile) read the same numbers instead of re-deriving them.
+   */
+  evidenceTier?: {
+    contract: 'evidence-tier-v1';
+    tier: string;
+    observedSeeds: number;
+    zeroVariance: boolean;
+    varianceUnknown: boolean;
+    waived: boolean;
   };
   failures: FailureObservation[];
   resources: AnalysisInput['resources'];
@@ -321,6 +342,14 @@ export function analyzeIdea(input: AnalysisInput): IdeaAnalysis {
     );
   }
   if (input.seedsCount < 2) missing.push(`seeds: ${input.seedsCount} < 2`);
+  if ((input.zeroVariance ?? false) && !(input.zeroVarianceWaived ?? false)) {
+    // Ruling: identical results under declared seeds block SUPPORTED until
+    // waived with an audited reason — a deterministic pipeline's "two seeds"
+    // is one observation wearing two hats.
+    missing.push(
+      `zero variance: runs with ${input.observedSeeds ?? input.seedsCount} declared seeds produced identical metric values — deterministic collapse, not seed diversity; if the pipeline is genuinely deterministic, rerun: ideaseek idea analyze ${input.ideaId} --waive-zero-variance (records a Decision)`,
+    );
+  }
   if (input.datasetsRun.length < 1) missing.push('datasets: no succeeded run bound to a dataset');
 
   // --- main result handling.
@@ -815,6 +844,21 @@ function finish(
       datasets: input.datasetsRun,
       seeds: input.seedsCount,
       missing,
+    },
+    evidenceTier: {
+      contract: 'evidence-tier-v1',
+      tier:
+        input.scalesRun.includes('standard') || input.scalesRun.includes('full')
+          ? 'standard'
+          : input.scalesRun.includes('quick')
+            ? 'quick'
+            : input.scalesRun.includes('smoke')
+              ? 'smoke'
+              : 'none',
+      observedSeeds: input.observedSeeds ?? input.seedsCount,
+      zeroVariance: input.zeroVariance ?? false,
+      varianceUnknown: input.varianceUnknown ?? false,
+      waived: input.zeroVarianceWaived ?? false,
     },
     failures: input.failures,
     resources: input.resources,
