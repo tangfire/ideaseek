@@ -911,6 +911,32 @@ export async function compileManuscript(
     }
   }
 
+  // Baseline adequacy (owner ruling): a paper cannot compile without a
+  // recorded adequate judgment — experiment entry only warns, this blocks.
+  {
+    const { adequacyBlockers } = await import('../comparison/adequacy.js');
+    const adequacy = await adequacyBlockers(root);
+    if (adequacy.length > 0) {
+      const report: CompileReport = {
+        status: 'blocked',
+        venue: manuscript.venue,
+        template: assembled.template,
+        engine: 'pdflatex',
+        buildCommand: [],
+        attempts: 0,
+        exitCode: null,
+        pdfPath: null,
+        pageCount: null,
+        logTail: '',
+        blockers: adequacy,
+        skill: skillMeta,
+        manuscriptInputHash: stored.inputHash,
+        compiledAt: opts.now ?? Date.now(),
+      };
+      return { report, mainPath: join(root, 'paper', 'main.tex'), placement };
+    }
+  }
+
   const buildCommand = [
     'latexmk',
     '-pdf',

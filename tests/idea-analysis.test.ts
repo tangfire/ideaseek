@@ -377,7 +377,7 @@ describe('ideaseek idea ablate + analyze (CLI)', () => {
     await implementIdeaSmoke(project, id, 'rare-class recall');
     const check = await runCli(project, ['idea', 'check', id, '--json']);
     expect(check.code, check.stdout + check.stderr).toBe(0);
-    const exp = await runCli(project, ['idea', 'experiment', id, '--json']);
+    const exp = await runCli(project, ['idea', 'experiment', id, '--json', '--waive-novelty', 'fixture']);
     expect(exp.code, exp.stdout + exp.stderr).toBe(0);
     expect((JSON.parse(exp.stdout) as { statusAfter: string }).statusAfter).toBe('ANALYZING');
   }
@@ -523,7 +523,7 @@ describe('ideaseek idea ablate + analyze (CLI)', () => {
       ).code,
     ).toBe(0);
     expect((await runCli(project, ['idea', 'check', 'calib-reweight'])).code).toBe(0);
-    const exp = await runCli(project, ['idea', 'experiment', 'calib-reweight', '--json']);
+    const exp = await runCli(project, ['idea', 'experiment', 'calib-reweight', '--json', '--waive-novelty', 'fixture']);
     expect(exp.code, exp.stdout + exp.stderr).toBe(0);
     expect((JSON.parse(exp.stdout) as { version: number }).version).toBe(2);
     expect((await runCli(project, ['idea', 'analyze', 'calib-reweight'])).code).toBe(0);
@@ -578,6 +578,7 @@ describe('ideaseek idea ablate + analyze (CLI)', () => {
     const quick = await runCli(project, [
       'idea',
       'experiment',
+      '--waive-novelty', 'fixture',
       'calib-reweight',
       '--scale',
       'quick',

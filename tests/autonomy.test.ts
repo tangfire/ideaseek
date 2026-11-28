@@ -320,7 +320,7 @@ describe('autonomy enforcement (CLI)', () => {
     expect(scaffold.code).toBe(2);
     expect(scaffold.stderr).toContain('review-only');
 
-    const experiment = await runCli(project, ['idea', 'experiment', 'calib-reweight']);
+    const experiment = await runCli(project, ['idea', 'experiment', 'calib-reweight', '--waive-novelty', 'fixture']);
     expect(experiment.code).toBe(2);
     expect(experiment.stderr).toContain('review-only');
 

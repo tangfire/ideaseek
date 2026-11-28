@@ -162,7 +162,7 @@ describe('experiment-plan dedup (ADR-009 single default backend)', () => {
     await implementIdeaSmoke(project, 'legacy-idea');
     const check = await runCli(project, ['idea', 'check', 'legacy-idea', '--json']);
     expect(check.code, check.stdout + check.stderr).toBe(0);
-    const experiment = await runCli(project, ['idea', 'experiment', 'legacy-idea', '--json']);
+    const experiment = await runCli(project, ['idea', 'experiment', 'legacy-idea', '--json', '--waive-novelty', 'fixture']);
     expect(experiment.code, experiment.stdout + experiment.stderr).toBe(0);
     const doc = await runCli(project, ['experiment', 'show', 'idea-legacy-idea', '--json']);
     const parsed = JSON.parse(doc.stdout) as {

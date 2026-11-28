@@ -14,6 +14,48 @@ export const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const CLI_BIN = join(REPO_ROOT, 'dist', 'cli.js');
 
 /** Creates a minimal initialized project directory (same files `init` writes). */
+/**
+ * Fixture: a CURRENT passing novelty report. The experiment entry blocks
+ * missing/stale novelty (contract: unchecked may not proceed) — fixtures
+ * that are not testing that gate declare the judgment here instead of
+ * waiving per call.
+ */
+export async function writeNoveltyFixture(
+  root: string,
+  ideaId: string,
+  cardVersion = 1,
+): Promise<void> {
+  await mkdir(join(root, 'ideas', ideaId), { recursive: true });
+  await writeFile(
+    join(root, 'ideas', ideaId, 'novelty.json'),
+    `${JSON.stringify(
+      {
+        contract: 'novelty-check-v1',
+        ideaId,
+        cardVersion,
+        inputHash: 'sha256:fixture',
+        skills: {
+          novelty: { name: 'novelty-check', sha256: 'b'.repeat(64) },
+          priorArt: { name: 'prior-art-search', sha256: 'c'.repeat(64) },
+        },
+        generatedAt: 1,
+        harnessRuntime: 'fake',
+        verdict: 'PROCEED',
+        score: 8,
+        positioning: 'fixture: current passing novelty report',
+        claims: [],
+        patents: [],
+        priorArtDegraded: false,
+        notes: [],
+        candidateRefs: [],
+      },
+      null,
+      2,
+    )}\n`,
+    'utf8',
+  );
+}
+
 export async function makeProjectDir(name = 'test-project'): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'ideaseek-test-'));
   for (const workspaceDir of initInternals.WORKSPACE_DIRS) {

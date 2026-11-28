@@ -126,7 +126,7 @@ describe('ideaseek idea ablation-plan (ARIS ablation-planner backend)', () => {
     await implementIdeaSmoke(project, 'calib-reweight', 'rare-class recall');
     const check = await runCli(project, ['idea', 'check', 'calib-reweight', '--json']);
     expect(check.code, check.stdout + check.stderr).toBe(0);
-    const experiment = await runCli(project, ['idea', 'experiment', 'calib-reweight', '--json']);
+    const experiment = await runCli(project, ['idea', 'experiment', 'calib-reweight', '--json', '--waive-novelty', 'fixture']);
     expect(experiment.code, experiment.stdout + experiment.stderr).toBe(0);
     return project;
   }

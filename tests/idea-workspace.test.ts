@@ -155,11 +155,24 @@ describe('terminal reopen via revision', () => {
       'SUPPORTED',
     ] as const) {
       if (to === 'SUPPORTED') {
-        // SUPPORTED requires a recorded analysis verdict (contract); this
-        // fixture only needs the terminal state to test the reopen path.
+        // SUPPORTED requires a recorded analysis verdict and the
+        // evidence-strength judgment (contracts); this fixture only needs
+        // the terminal state to test the reopen path.
         await writeFile(
           join(dir, 'ideas', 'reopen-idea', 'analysis.json'),
           JSON.stringify({ verdict: 'supported', reasons: [] }),
+          'utf8',
+        );
+        await mkdir(join(dir, 'ideas', 'reopen-idea', 'experiments'), { recursive: true });
+        await writeFile(
+          join(dir, 'ideas', 'reopen-idea', 'experiments', 'evidence-strength.json'),
+          JSON.stringify({
+            contract: 'evidence-strength-v1',
+            verdict: 'sufficient',
+            evidence: ['fixture'],
+            generatedAt: 1,
+            inputsHash: 'sha256:fixture',
+          }),
           'utf8',
         );
       }
@@ -608,10 +621,23 @@ describe('ideaseek idea workspace (CLI)', () => {
     expect(refused.code).not.toBe(0);
     expect(refused.stderr).toContain('analysis');
 
-    // The artifact analyze persists is what unblocks the same command.
+    // The artifact analyze persists is what unblocks the same command —
+    // and ruling④ additionally requires the evidence-strength judgment.
     await writeFile(
       join(project, 'ideas', 'supported-gate', 'analysis.json'),
       JSON.stringify({ verdict: 'supported', reasons: [] }),
+      'utf8',
+    );
+    await mkdir(join(project, 'ideas', 'supported-gate', 'experiments'), { recursive: true });
+    await writeFile(
+      join(project, 'ideas', 'supported-gate', 'experiments', 'evidence-strength.json'),
+      JSON.stringify({
+        contract: 'evidence-strength-v1',
+        verdict: 'sufficient',
+        evidence: ['fixture'],
+        generatedAt: 1,
+        inputsHash: 'sha256:fixture',
+      }),
       'utf8',
     );
     const ok = await runCli(project, ['idea', 'set-status', 'supported-gate', 'SUPPORTED']);
@@ -647,10 +673,23 @@ describe('ideaseek idea workspace (CLI)', () => {
     expect(refused.code).not.toBe(0);
     expect(refused.stderr).toContain('zero variance');
 
-    // The waiver (recorded by analyze --waive-zero-variance) lifts the gate.
+    // The waiver (recorded by analyze --waive-zero-variance) lifts the gate;
+    // ruling④'s evidence-strength artifact is still required.
     const waived = JSON.parse(await readFile(analysisPath, 'utf8')) as Record<string, unknown>;
     (waived.evidenceTier as Record<string, unknown>).waived = true;
     await writeFile(analysisPath, JSON.stringify(waived), 'utf8');
+    await mkdir(join(project, 'ideas', 'zv-gate', 'experiments'), { recursive: true });
+    await writeFile(
+      join(project, 'ideas', 'zv-gate', 'experiments', 'evidence-strength.json'),
+      JSON.stringify({
+        contract: 'evidence-strength-v1',
+        verdict: 'sufficient',
+        evidence: ['fixture'],
+        generatedAt: 1,
+        inputsHash: 'sha256:fixture',
+      }),
+      'utf8',
+    );
     const ok = await runCli(project, ['idea', 'set-status', 'zv-gate', 'SUPPORTED']);
     expect(ok.code, ok.stderr).toBe(0);
   }, 60_000);

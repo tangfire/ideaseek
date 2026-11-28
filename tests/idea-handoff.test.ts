@@ -149,7 +149,7 @@ describe('ideaseek idea handoff (CLI)', () => {
     // synthetic and is refused.
     await implementIdeaSmoke(project, id, 'rare-class recall');
     expect((await runCli(project, ['idea', 'check', id])).code).toBe(0);
-    const exp = await runCli(project, ['idea', 'experiment', id, '--json']);
+    const exp = await runCli(project, ['idea', 'experiment', id, '--json', '--waive-novelty', 'fixture']);
     expect(exp.code, exp.stdout + exp.stderr).toBe(0);
     expect((await runCli(project, ['idea', 'analyze', id])).code).toBe(0);
   }

@@ -316,7 +316,7 @@ describe('ideaseek full plan / approve (e2e)', () => {
 
     // Two scales: smoke → ANALYZING → NEEDS_REVISION walk → quick.
     expect(
-      (await runCli(dir, ['idea', 'experiment', 'alpha', '--scale', 'smoke', '--json'])).code,
+      (await runCli(dir, ['idea', 'experiment', 'alpha', '--scale', 'smoke', '--json', '--waive-novelty', 'fixture'])).code,
     ).toBe(0);
     expect(
       (
@@ -332,7 +332,7 @@ describe('ideaseek full plan / approve (e2e)', () => {
     ).toBe(0);
     expect((await runCli(dir, ['idea', 'set-status', 'alpha', 'IMPLEMENTING'])).code).toBe(0);
     expect((await runCli(dir, ['idea', 'check', 'alpha'])).code).toBe(0);
-    const quick = await runCli(dir, ['idea', 'experiment', 'alpha', '--scale', 'quick', '--json']);
+    const quick = await runCli(dir, ['idea', 'experiment', 'alpha', '--scale', 'quick', '--json', '--waive-novelty', 'fixture']);
     expect(quick.code, quick.stdout + quick.stderr).toBe(0);
 
     // Weak baseline so the idea's 0.5 metric wins → supported verdict.

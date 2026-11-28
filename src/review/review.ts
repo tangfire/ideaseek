@@ -129,7 +129,7 @@ function schemaFor(kind: ReviewKind): string {
   return kind === 'idea-review' ? REVIEW_IDEA_SCHEMA : REVIEW_AUDIT_SCHEMA;
 }
 
-const OUTPUT_CONTRACTS: Record<ReviewKind, string> = {
+export const OUTPUT_CONTRACTS: Record<ReviewKind, string> = {
   'idea-review': `
 # IdeaSeek output contract (${REVIEW_IDEA_SCHEMA})
 
@@ -148,7 +148,17 @@ Rules:
 - weaknesses: ranked most-severe first; each entry needs non-empty severity,
   detail and the MINIMUM fix (experiment, analysis or reframing).
   An empty array is allowed ONLY when verdict is "ready".
-- summary: 2-5 honest sentences grounded ONLY in the artifacts above —
+- Judge against these axes explicitly (rank them with everything else; each
+  needs evidence from the artifacts, not impression):
+  * novelty: does the positioning engage the cited papers, or restate them?
+    A missing novelty report is itself a weakness — say so by name.
+  * baseline strength: are the declared comparisons established methods or
+    only the idea's own variants? Rows whose sourceKind is "asserted" and
+    ablation controls are not evidence of beating anything published.
+  * evidence strength: weigh the evidence tier when present (scale, seeds,
+    zeroVariance, varianceUnknown) — toy-tier or zero-variance evidence
+    caps how strong any claim from it can be.
+- summary:2-5 honest sentences grounded ONLY in the artifacts above —
   never invent results, papers or numbers.
 - No prose, no markdown fence, no commentary outside the JSON object.
 `.trim(),

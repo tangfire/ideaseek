@@ -1178,7 +1178,108 @@ export function registerComparisonCommand(program: Command): void {
               'gate FAILED: idea generation stays blocked until every required method passes or is explicitly excluded\n',
             );
           }
+          // Baseline adequacy is a separate agent judgment (warn-only here;
+          // paper compile blocks on it — owner ruling).
+          const { readAdequacy } = await import('../comparison/adequacy.js');
+          const adequacy = await readAdequacy(root);
+          if (!adequacy) {
+            process.stdout.write(
+              'warn: no baseline-adequacy judgment yet — run: ideaseek comparison assess (paper compile will refuse without it)\n',
+            );
+          } else if (adequacy.verdict !== 'adequate') {
+            process.stdout.write(
+              `warn: baseline-adequacy verdict is ${adequacy.verdict} — paper compile refuses; register an established baseline and rerun: ideaseek comparison assess\n`,
+            );
+          }
           return ok ? 0 : 2;
+        } finally {
+          await runtime.close();
+        }
+      }),
+    );
+
+  comparison
+    .command('assess')
+    .description(
+      'judge baseline adequacy against the registry and protocol (agent judgment; writes knowledge/baseline-adequacy.json — paper compile requires verdict=adequate)',
+    )
+    .option(
+      '--harness <kind>',
+      'model harness: fake | dsh (default: dsh when a key is configured, else fake)',
+    )
+    .option('--json', 'machine-readable output')
+    .action(
+      action(async (opts: { harness?: string; json?: boolean }) => {
+        const root = await openRoot();
+        const shared = await import('./shared.js');
+        const runtime = await (
+          await import('../workflow/runtime.js')
+        ).ProjectRuntime.open({
+          cwd: root,
+        });
+        try {
+          const { buildAdequacyRequest, parseAdequacyOutput, writeAdequacy } =
+            await import('../comparison/adequacy.js');
+          const { readLockedProtocol } = await import('../experiment/protocol-source.js');
+          const methods = await runtime.db.listComparisons({});
+          const protocol = await readLockedProtocol(runtime);
+          const papers = (await runtime.db.listArtifactsByKind('papercard')).map(
+            (artifact) => artifact.artifactId,
+          );
+          const request = buildAdequacyRequest({
+            registry: JSON.stringify(
+              methods.map((doc) => ({
+                methodId: doc.methodId,
+                status: doc.status,
+                required: doc.required,
+                sourceKind:
+                  (doc.record as { sourceKind?: unknown } | undefined)?.sourceKind ?? null,
+                paperRefs: (doc.record as { paperRefs?: unknown } | undefined)?.paperRefs ?? [],
+              })),
+              null,
+              2,
+            ),
+            protocolBaselines: JSON.stringify(protocol?.baselineEntries ?? [], null, 2),
+            papers: papers.length > 0 ? papers.join('\n') : '(no ingested papers)',
+            now: Date.now(),
+          });
+          const harness = shared.buildHarness(shared.resolveHarnessKind(opts.harness));
+          await harness.initialize();
+          let output: string;
+          try {
+            const result = await harness.runTask({
+              runId: 'comparison-assess',
+              taskId: 'comparison-assess',
+              profile: 'paper-planner',
+              instruction: request.instruction,
+              inputs: [{ kind: 'text', name: 'baseline_context', content: request.instruction }],
+              outputSchema: request.outputSchema,
+              budget: { timeoutMs: 180_000, maxOutputTokens: 8_192 },
+              idempotencyKey: request.idempotencyKey,
+            });
+            output = result.output;
+          } finally {
+            await harness.shutdown().catch(() => undefined);
+          }
+          const parsed = parseAdequacyOutput(output);
+          const path = await writeAdequacy(root, parsed, request.idempotencyKey, Date.now());
+          if (opts.json) {
+            process.stdout.write(jsonLine({ ok: true, path, ...parsed }));
+          } else {
+            process.stdout.write(
+              `baseline adequacy: ${parsed.verdict} (judged ${parsed.citedMethods.length} method(s))\n`,
+            );
+            for (const line of parsed.evidence.slice(0, 5)) {
+              process.stdout.write(`  · ${line}\n`);
+            }
+            process.stdout.write(`  file: ${path}\n`);
+            process.stdout.write(
+              parsed.verdict === 'adequate'
+                ? 'next: ideaseek paper compile (the adequacy gate is satisfied)\n'
+                : 'next: register an established baseline (ideaseek comparison register …), then rerun: ideaseek comparison assess\n',
+            );
+          }
+          return 0;
         } finally {
           await runtime.close();
         }

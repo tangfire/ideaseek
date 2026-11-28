@@ -107,7 +107,7 @@ describe('rejected → revise → branch closure (CLI)', () => {
     expect((await runCli(project, ['experiment', 'result', resultPath])).code).toBe(0);
 
     expect((await runCli(project, ['idea', 'check', 'synth-revisable-idea'])).code).toBe(0);
-    const exp = await runCli(project, ['idea', 'experiment', 'synth-revisable-idea', '--json']);
+    const exp = await runCli(project, ['idea', 'experiment', 'synth-revisable-idea', '--json', '--waive-novelty', 'fixture']);
     expect(exp.code, exp.stdout + exp.stderr).toBe(0);
     expect(
       (await runCli(project, ['idea', 'analyze', 'synth-revisable-idea', '--json'])).code,
@@ -169,7 +169,7 @@ describe('rejected → revise → branch closure (CLI)', () => {
 
     // --- re-validate and re-run ONLY the affected idea node.
     expect((await runCli(project, ['idea', 'check', 'synth-revisable-idea'])).code).toBe(0);
-    const rerun = await runCli(project, ['idea', 'experiment', 'synth-revisable-idea', '--json']);
+    const rerun = await runCli(project, ['idea', 'experiment', 'synth-revisable-idea', '--json', '--waive-novelty', 'fixture']);
     expect(rerun.code, rerun.stdout + rerun.stderr).toBe(0);
     const rerunPayload = JSON.parse(rerun.stdout) as { version: number };
     expect(rerunPayload.version).toBe(2); // new spec version from idea-v:2 binding

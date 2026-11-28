@@ -558,17 +558,27 @@ export async function setIdeaStatus(
     let verdict: unknown;
     let zeroVariance = false;
     let waived = false;
-    try {
-      const text = await readFile(join(ideaDir(projectRoot, ideaId), 'analysis.json'), 'utf8');
-      const parsed = JSON.parse(text) as {
-        verdict?: unknown;
-        evidenceTier?: { zeroVariance?: unknown; waived?: unknown };
-      };
-      verdict = parsed.verdict;
-      zeroVariance = parsed.evidenceTier?.zeroVariance === true;
-      waived = parsed.evidenceTier?.waived === true;
-    } catch {
-      verdict = undefined;
+    // Real analyze writes experiments/analysis.json (persistAnalysis);
+    // earlier flows and fixtures used the workspace root — accept both,
+    // preferring the real location.
+    const analysisPaths = [
+      join(ideaDir(projectRoot, ideaId), 'experiments', 'analysis.json'),
+      join(ideaDir(projectRoot, ideaId), 'analysis.json'),
+    ];
+    for (const path of analysisPaths) {
+      try {
+        const text = await readFile(path, 'utf8');
+        const parsed = JSON.parse(text) as {
+          verdict?: unknown;
+          evidenceTier?: { zeroVariance?: unknown; waived?: unknown };
+        };
+        verdict = parsed.verdict;
+        zeroVariance = parsed.evidenceTier?.zeroVariance === true;
+        waived = parsed.evidenceTier?.waived === true;
+        break;
+      } catch {
+        // try the next location
+      }
     }
     if (typeof verdict !== 'string' || !verdict.trim()) {
       throw new IdeaseekError(
@@ -582,6 +592,25 @@ export async function setIdeaStatus(
       throw new IdeaseekError(
         'INVALID_STATE',
         `${ideaId} analysis reports zero variance (identical metric values under declared seeds) — rerun: ideaseek idea analyze ${ideaId} --waive-zero-variance with a reason, or fix the run so seeds produce distinct observations`,
+      );
+    }
+    // Owner ruling④: SUPPORTED additionally requires the evidence-strength
+    // judgment — the Result Analyst's artifact (existence only; the verdict
+    // itself stays with the researcher/agent).
+    let strengthContract: unknown;
+    try {
+      const strengthText = await readFile(
+        join(ideaDir(projectRoot, ideaId), 'experiments', 'evidence-strength.json'),
+        'utf8',
+      );
+      strengthContract = (JSON.parse(strengthText) as { contract?: unknown }).contract;
+    } catch {
+      strengthContract = undefined;
+    }
+    if (strengthContract !== 'evidence-strength-v1') {
+      throw new IdeaseekError(
+        'INVALID_STATE',
+        `${ideaId} has no evidence-strength judgment — rerun: ideaseek idea analyze ${ideaId} (the Result Analyst records evidence-strength-v1; SUPPORTED requires it)`,
       );
     }
   }

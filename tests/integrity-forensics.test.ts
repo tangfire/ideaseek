@@ -135,7 +135,7 @@ describe('ideaseek idea forensics (ARIS integrity-forensics backend)', () => {
     await implementIdeaSmoke(project, ideaId);
     const check = await runCli(project, ['idea', 'check', ideaId, '--json']);
     expect(check.code, check.stdout + check.stderr).toBe(0);
-    const experiment = await runCli(project, ['idea', 'experiment', ideaId, '--json']);
+    const experiment = await runCli(project, ['idea', 'experiment', ideaId, '--json', '--waive-novelty', 'fixture']);
     expect(experiment.code, experiment.stdout + experiment.stderr).toBe(0);
     const analyze = await runCli(project, ['idea', 'analyze', ideaId, '--json']);
     expect(analyze.code, analyze.stdout + analyze.stderr).toBe(0);

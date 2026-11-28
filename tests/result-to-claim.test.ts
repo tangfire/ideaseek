@@ -331,10 +331,23 @@ describe('full-run wiring: claim audit + reviewer inputs + CLI', () => {
       expect(refs.some((ref) => ref.startsWith('artifact:full-run-report/'))).toBe(true);
       expect(refs).toContain('registry:full-fedavg');
       expect(refs).toContain('registry:idea-alpha');
+      // The rubric's axes arrive with their evidence: the comparison
+      // registry travels (even when empty — "no baselines" is a fact),
+      // and a missing novelty report is declared, not silently absent.
+      expect(collected.inputs.some((input) => input.kind === 'comparisons')).toBe(true);
+      expect(collected.unavailable.some((entry) => entry.includes('novelty.json'))).toBe(true);
       for (const input of collected.inputs) {
         expect(input.sha256).toMatch(/^sha256:/);
         expect(input.content.length).toBeGreaterThan(0);
       }
+      // With a novelty report on disk it joins the context verbatim.
+      await writeFile(
+        join(dir, 'ideas', 'alpha', 'novelty.json'),
+        JSON.stringify({ contract: 'novelty-check-v1', verdict: 'PROCEED' }),
+        'utf8',
+      );
+      const withNovelty = await collectReviewInputs(rt, 'alpha', 'idea-review');
+      expect(withNovelty.inputs.some((input) => input.kind === 'novelty')).toBe(true);
     } finally {
       await rt.close();
     }

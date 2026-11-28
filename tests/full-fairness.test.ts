@@ -202,7 +202,7 @@ async function setupIdeaWithSpec(dir: string): Promise<void> {
   await writeFile(trainPath, JSON.stringify(train), 'utf8');
   expect((await runCli(dir, ['idea', 'check', 'alpha'])).code).toBe(0);
   expect(
-    (await runCli(dir, ['idea', 'experiment', 'alpha', '--scale', 'smoke', '--json'])).code,
+    (await runCli(dir, ['idea', 'experiment', 'alpha', '--scale', 'smoke', '--json', '--waive-novelty', 'fixture'])).code,
   ).toBe(0);
 }
 

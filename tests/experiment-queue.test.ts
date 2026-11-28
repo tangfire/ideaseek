@@ -210,7 +210,7 @@ describe('ideaseek queue (waves, stale cleanup, admission, resource retry)', () 
     expect(check.code, check.stdout + check.stderr).toBe(0);
 
     // Force a resource failure on attempt 1 only; the retry runs for real.
-    const retried = await runCli(project, ['idea', 'experiment', 'oom-idea', '--json'], {
+    const retried = await runCli(project, ['idea', 'experiment', 'oom-idea', '--json', '--waive-novelty', 'fixture'], {
       IDEASEEK_FORCE_RUN_FAILURE: 'resource:1',
     });
     expect(retried.code, retried.stdout + retried.stderr).toBe(0);
@@ -259,7 +259,7 @@ describe('ideaseek queue (waves, stale cleanup, admission, resource retry)', () 
     expect(check.code, check.stdout + check.stderr).toBe(0);
 
     // Force resource failures on BOTH attempts → exactly one retry, then stop.
-    const failed = await runCli(project, ['idea', 'experiment', 'oom2-idea', '--json'], {
+    const failed = await runCli(project, ['idea', 'experiment', 'oom2-idea', '--json', '--waive-novelty', 'fixture'], {
       IDEASEEK_FORCE_RUN_FAILURE: 'resource:99',
     });
     expect(failed.code).toBe(1); // recorded failure, no infinite loop

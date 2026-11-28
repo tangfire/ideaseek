@@ -322,6 +322,22 @@ describe('ideaseek paper compile (e2e)', () => {
     // PATH makes the latexmk spawn fail with ENOENT whatever the host has.
     const dir = await makeProjectDir();
     expect((await runCli(dir, ['paper', 'write', '--harness', 'fake'])).code).toBe(0);
+    // The compile preflight requires a recorded baseline-adequacy judgment
+    // (owner ruling); this test's subject is the latexmk spawn, so satisfy
+    // the earlier gate with an adequate fixture.
+    await mkdir(join(dir, 'knowledge'), { recursive: true });
+    await writeFile(
+      join(dir, 'knowledge', 'baseline-adequacy.json'),
+      JSON.stringify({
+        contract: 'baseline-adequacy-v1',
+        verdict: 'adequate',
+        evidence: ['fixture: an official-code baseline is registered'],
+        citedMethods: ['fixture'],
+        generatedAt: 1,
+        inputsHash: 'sha256:fixture',
+      }),
+      'utf8',
+    );
     const compiled = await runCli(dir, ['paper', 'compile', '--json'], {
       PATH: '/nonexistent-ideaseek-path',
     });

@@ -3544,6 +3544,45 @@ export function registerIdeaCommand(program: Command): void {
               });
             }
 
+            // Evidence-strength judgment (owner ruling④): set-status
+            // SUPPORTED requires this artifact, so the Result Analyst records
+            // it whenever a harness exists — fake included, so deterministic
+            // fixtures get a deterministic judgment too.
+            if (runtime.harness) {
+              const strength = await import('../idea/evidence-strength.js');
+              const strengthRequest = strength.buildEvidenceStrengthRequest(
+                JSON.stringify(analysis, null, 2),
+              );
+              try {
+                const strengthResult = await runtime.harness.runTask({
+                  runId: 'idea-evidence-strength',
+                  taskId: `evidence-strength-${ideaId}`,
+                  profile: 'demo',
+                  instruction: strengthRequest.instruction,
+                  inputs: [
+                    { kind: 'text', name: 'analysis', content: strengthRequest.instruction },
+                  ],
+                  outputSchema: strengthRequest.outputSchema,
+                  budget: { timeoutMs: 120_000, maxOutputTokens: 2_500 },
+                  idempotencyKey: strengthRequest.idempotencyKey,
+                });
+                const parsedStrength = strength.parseEvidenceStrengthOutput(strengthResult.output);
+                await strength.writeEvidenceStrength(
+                  root,
+                  ideaId,
+                  parsedStrength,
+                  strengthRequest.idempotencyKey,
+                  Date.now(),
+                );
+              } catch (error) {
+                // Degrade honestly: no artifact → set-status refuses with the
+                // rerun command; never fabricate a judgment.
+                process.stderr.write(
+                  `  · evidence-strength judgment unavailable: ${(error as Error).message.slice(0, 160)}\n`,
+                );
+              }
+            }
+
             // The comparability of the numbers is a judgement, so it is asked of
             // an agent working from the vendored ARIS analyze-results skill; the
             // deterministic ladder above owns the facts (values, coverage, which

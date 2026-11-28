@@ -17,6 +17,7 @@ import {
   REVIEW_AUDIT_SCHEMA,
   REVIEW_IDEA_SCHEMA,
   listReviews,
+  OUTPUT_CONTRACTS,
   parseReviewOutput,
   reviewDir,
   reviewPath,
@@ -277,6 +278,7 @@ describe('fresh-context idea review (ARIS auto-review-loop)', () => {
     // scope + input artifact hashes (goal 4).
     const inputs = onDisk.inputs as { kind: string; ref: string; sha256: string }[];
     expect(inputs.map((input) => input.kind).sort()).toEqual([
+      'comparisons',
       'experiment-report',
       'handoff',
       'ideacard',
@@ -288,7 +290,9 @@ describe('fresh-context idea review (ARIS auto-review-loop)', () => {
     expect(onDisk.inputHash).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(onDisk.scope).toEqual({
       refs: expect.arrayContaining([`ideas/${IDEA_ID}/idea.json`]),
-      unavailable: [],
+      // The novelty report's absence is a declared scope gap (the rubric
+      // names it as a weakness), not silence.
+      unavailable: [`ideas/${IDEA_ID}/novelty.json (no novelty report yet)`],
       unmatchedPaperRefs: [],
     });
     expect(onDisk.score).toBe(7);
@@ -321,8 +325,11 @@ describe('fresh-context idea review (ARIS auto-review-loop)', () => {
     expect(result.artifact.scope.unmatchedPaperRefs).toEqual(['synth-fedhet-0001']);
     expect(result.artifact.inputs.some((input) => input.kind === 'papercard')).toBe(false);
     expect(result.artifact.inputs.some((input) => input.kind === 'ideacard')).toBe(true);
-    // Only the papercard is missing here; the experiment inputs were seeded.
-    expect(result.artifact.scope.unavailable).toEqual([]);
+    // The papercard is missing here; experiment inputs were seeded. The
+    // novelty report's absence travels as a declared scope gap too.
+    expect(result.artifact.scope.unavailable).toEqual([
+      `ideas/${IDEA_ID}/novelty.json (no novelty report yet)`,
+    ]);
     expect(await listReviews(dir, IDEA_ID)).toHaveLength(1);
   });
 
@@ -334,6 +341,7 @@ describe('fresh-context idea review (ARIS auto-review-loop)', () => {
 
     expect(result.version).toBe(1);
     expect(result.artifact.scope.unavailable).toEqual([
+      `ideas/${IDEA_ID}/novelty.json (no novelty report yet)`,
       `ideas/${IDEA_ID}/experiments/analysis.json`,
       `ideas/${IDEA_ID}/experiments/*-v*.json (no run results)`,
       `ideas/${IDEA_ID}/handoff/handoff.json`,
@@ -591,6 +599,18 @@ describe('reviewer read-only guarantee (goal 6)', () => {
 });
 
 describe('review output contracts', () => {
+  it('the idea-review rubric names the judgment axes the context now carries', () => {
+    // The reviewer used to be asked for quality judgments it had no inputs
+    // for; the rubric must name the axes AND the context supplies them
+    // (novelty + comparison registry inputs were added alongside).
+    const contract = OUTPUT_CONTRACTS['idea-review'];
+    expect(contract).toContain('novelty');
+    expect(contract).toContain('baseline strength');
+    expect(contract).toContain('evidence strength');
+    expect(contract).toContain('sourceKind');
+    expect(contract).toContain('zeroVariance');
+  });
+
   const baseCtx: ParseReviewContext = {
     kind: 'idea-review',
     target: { kind: 'idea', ideaId: 'x-idea', cardVersion: 1 },

@@ -156,6 +156,36 @@ function buildFakeOutput(request: HarnessTaskRequest, call: number): string {
       stopConditions: ['budget exhausted'],
     });
   }
+  if (request.outputSchema === 'baseline-adequacy-v1') {
+    // Deterministic fake judge: adequate iff the provided registry declares
+    // at least one official-code method (mirrors the real prompt's rule).
+    const text = request.instruction;
+    const official = (text.match(/"sourceKind": "official-code"/g) ?? []).length;
+    const adequate = official > 0;
+    return JSON.stringify({
+      verdict: adequate ? 'adequate' : 'inadequate',
+      evidence: adequate
+        ? [`registry declares ${official} method(s) with sourceKind "official-code"`]
+        : ['registry declares no method with sourceKind "official-code"'],
+      citedMethods: [],
+    });
+  }
+  if (request.outputSchema === 'evidence-strength-v1') {
+    // Deterministic fake judge mirroring the prompt's rules: a supported
+    // analysis without unwaived zero variance is sufficient.
+    const text = request.instruction;
+    const supported = text.includes('"verdict": "supported"');
+    const zeroUnwaived = text.includes('"zeroVariance": true') && !text.includes('"waived": true');
+    const sufficient = supported && !zeroUnwaived;
+    return JSON.stringify({
+      verdict: sufficient ? 'sufficient' : 'insufficient',
+      evidence: sufficient
+        ? ['analysis verdict is supported and zero-variance is waived or absent']
+        : supported
+          ? ['analysis records unwaived zero variance']
+          : ['analysis verdict is not supported'],
+    });
+  }
   if (request.outputSchema === 'supervisor-intent-v1') {
     // Test hook: raw override exercises greeting/sanitize/refusal paths.
     const override = process.env.IDEASEEK_FAKE_SUPERVISOR_OUTPUT;

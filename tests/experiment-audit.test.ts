@@ -158,7 +158,7 @@ describe('ideaseek idea audit (ARIS experiment-audit backend)', () => {
     await implementIdeaSmoke(project, ideaId, 'm');
     const check = await runCli(project, ['idea', 'check', ideaId, '--json']);
     expect(check.code, check.stdout + check.stderr).toBe(0);
-    const experiment = await runCli(project, ['idea', 'experiment', ideaId, '--json']);
+    const experiment = await runCli(project, ['idea', 'experiment', ideaId, '--json', '--waive-novelty', 'fixture']);
     expect(experiment.code, experiment.stdout + experiment.stderr).toBe(0);
     expect((await runCli(project, ['run', '--question', 'audit', '--enqueue-only'])).code).toBe(0);
     return project;
