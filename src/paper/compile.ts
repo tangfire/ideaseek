@@ -153,6 +153,17 @@ export interface CompileReport {
   skill: { name: string; sha256: string };
   manuscriptInputHash: string;
   compiledAt: number;
+  /**
+   * Optional agent review of the assembled manuscript (`paper compile
+   * --review`). Warn gate by owner ruling: a `revise` verdict travels as
+   * issues, never as a failed build — the build is a fact, the review is a
+   * judgment. Null when the review could not run.
+   */
+  manuscriptReview?: {
+    verdict: string;
+    issues: { severity: string; detail: string; location: string }[];
+    summary: string;
+  } | null;
 }
 
 /** Venue → vendored template file (only what aris-skills actually ships). */

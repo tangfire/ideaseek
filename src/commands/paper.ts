@@ -827,6 +827,14 @@ export function registerPaperCommand(program: Command): void {
         'cannot overrule a paper review-figure verdict)',
     )
     .option(
+      '--review',
+      'after a successful build, run the optional manuscript-review agent (warn gate: a revise verdict never fails the compile)',
+    )
+    .option(
+      '--harness <kind>',
+      'model harness for --review: fake | dsh (default: dsh when a key is configured, else fake)',
+    )
+    .option(
       '--place-figures',
       'insert LaTeX floats for figures the render records verify and the manuscript does not place',
     )
@@ -837,6 +845,8 @@ export function registerPaperCommand(program: Command): void {
           styleDir?: string;
           allowFigures?: string;
           placeFigures?: boolean;
+          review?: boolean;
+          harness?: string;
         }) => {
           const root = await findRoot();
           const { loadArisSkill } = await import('../aris/skill.js');
@@ -888,6 +898,47 @@ export function registerPaperCommand(program: Command): void {
             );
           }
 
+          // Optional manuscript review (owner ruling: 可选 warn gate): the
+          // build is a fact, the review is a judgment — a revise verdict
+          // travels as issues, never as a failed build.
+          if (opts.review && report.status === 'compiled') {
+            const kind =
+              opts.harness ??
+              process.env.IDEASEEK_ASK_HARNESS ??
+              (process.env.DEEPSEEK_API_KEY?.trim() ? 'dsh' : 'fake');
+            const { buildHarness } = await import('./shared.js');
+            const harness = buildHarness(kind);
+            await harness.initialize();
+            try {
+              const {
+                buildManuscriptReviewRequest,
+                parseManuscriptReviewOutput,
+                writeManuscriptReview,
+              } = await import('../paper/manuscript-review.js');
+              const request = await buildManuscriptReviewRequest(root);
+              const result = await harness.runTask({
+                runId: 'paper-manuscript-review',
+                taskId: 'manuscript-review',
+                profile: 'paper-planner',
+                instruction: request.instruction,
+                inputs: [{ kind: 'text', name: 'manuscript', content: request.instruction }],
+                outputSchema: request.outputSchema,
+                budget: { timeoutMs: 180_000, maxOutputTokens: 6_144 },
+                idempotencyKey: request.idempotencyKey,
+              });
+              const parsed = parseManuscriptReviewOutput(result.output);
+              await writeManuscriptReview(root, parsed, request.idempotencyKey, Date.now());
+              report.manuscriptReview = parsed;
+            } catch (error) {
+              report.manuscriptReview = null;
+              process.stderr.write(
+                `  ! manuscript review unavailable (the build stands): ${(error as Error).message.slice(0, 160)}\n`,
+              );
+            } finally {
+              await harness.shutdown().catch(() => undefined);
+            }
+          }
+
           await ensureDir(join(root, 'reports', 'paper'));
           await writeFileAtomic(
             join(root, 'reports', 'paper', 'compile-report.json'),
@@ -929,6 +980,21 @@ export function registerPaperCommand(program: Command): void {
               `compiled ${report.pdfPath} (${report.pageCount ?? '?'} page(s) · ${report.venue} · template ${report.template})\n`,
             );
             process.stdout.write(`  source: ${mainPath}\n`);
+            if (report.manuscriptReview) {
+              const review = report.manuscriptReview;
+              if (review.verdict === 'revise') {
+                process.stdout.write(
+                  `  manuscript review: REVISE (${review.issues.length} issue(s)) — warn gate, the build stands\n`,
+                );
+                for (const issue of review.issues.slice(0, 8)) {
+                  process.stdout.write(
+                    `    ! [${issue.severity}] ${issue.location}: ${issue.detail.slice(0, 160)}\n`,
+                  );
+                }
+              } else {
+                process.stdout.write('  manuscript review: pass\n');
+              }
+            }
             process.stdout.write(
               `  latexmk exit 0 · skill ${skill.name}@${skill.sha256.slice(0, 12)}…\n`,
             );

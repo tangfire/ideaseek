@@ -170,6 +170,15 @@ function buildFakeOutput(request: HarnessTaskRequest, call: number): string {
       citedMethods: [],
     });
   }
+  if (request.outputSchema === 'manuscript-review-v1') {
+    // Deterministic fake reviewer: pass with no issues (the warn-gate wiring
+    // and the parser's refusal rules are what the tests exercise).
+    return JSON.stringify({
+      verdict: 'pass',
+      issues: [],
+      summary: 'fake reviewer: assembled manuscript matches the stored plan',
+    });
+  }
   if (request.outputSchema === 'evidence-strength-v1') {
     // Deterministic fake judge mirroring the prompt's rules: a supported
     // analysis without unwaived zero variance is sufficient.

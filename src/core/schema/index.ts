@@ -38,6 +38,7 @@ import datasetDiscoveryV1 from './schemas/dataset-discovery-v1.json' with { type
 import dependencyPlanV1 from './schemas/dependency-plan-v1.json' with { type: 'json' };
 import evidenceAuditV1 from './schemas/evidence-audit-v1.json' with { type: 'json' };
 import evidenceStrengthV1 from './schemas/evidence-strength-v1.json' with { type: 'json' };
+import manuscriptReviewV1 from './schemas/manuscript-review-v1.json' with { type: 'json' };
 import fairnessLockV1 from './schemas/fairness-lock-v1.json' with { type: 'json' };
 import figureRenderV1 from './schemas/figure-render-v1.json' with { type: 'json' };
 import fullPlanV1 from './schemas/full-plan-v1.json' with { type: 'json' };
@@ -144,6 +145,7 @@ const SCHEMAS = {
   'dependency-plan-v1': dependencyPlanV1,
   'evidence-audit-v1': evidenceAuditV1,
   'evidence-strength-v1': evidenceStrengthV1,
+  'manuscript-review-v1': manuscriptReviewV1,
   'fairness-lock-v1': fairnessLockV1,
   'figure-render-v1': figureRenderV1,
   'full-plan-v1': fullPlanV1,

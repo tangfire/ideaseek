@@ -264,6 +264,19 @@ function main() {
   }
   const secrets = scanSecrets(files);
 
+  // Optional manuscript review (owner ruling: warn gate wired here): a
+  // recorded `revise` verdict means this release would ship on top of an
+  // unaddressed review — a problem. No file means the optional gate never
+  // ran, which is allowed (the gate is opt-in via `paper compile --review`).
+  let manuscript = null;
+  try {
+    manuscript = JSON.parse(
+      readFileSync(join(root, 'reports', 'paper', 'manuscript-review.json'), 'utf8'),
+    );
+  } catch {
+    manuscript = null;
+  }
+
   const problems = [
     ...suite.problems.map((text) => ({ kind: 'regression', text })),
     ...deps.problems.map((text) => ({ kind: 'dependency', text })),
@@ -272,6 +285,14 @@ function main() {
       kind: 'secret',
       text: `${finding.file}:${finding.line} matches ${finding.pattern}`,
     })),
+    ...(manuscript && manuscript.verdict === 'revise'
+      ? [
+          {
+            kind: 'manuscript',
+            text: `manuscript-review says revise (${Array.isArray(manuscript.issues) ? manuscript.issues.length : 0} issue(s)) — fix them, then rerun: ideaseek paper compile --review`,
+          },
+        ]
+      : []),
   ];
   const report = {
     regression: {
