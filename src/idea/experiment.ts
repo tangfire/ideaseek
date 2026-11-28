@@ -7,7 +7,7 @@ import { parseProgressLine } from '../experiment/checkpoint.js';
 import { mergeRunEnv } from '../experiment/run-env.js';
 import { ensureDir, writeFileAtomic } from '../core/atomic.js';
 import { classifyRepairFailure, runRepairCommand, writeRepairLog } from '../comparison/repair.js';
-import { metricIdentifier } from '../core/metric-id.js';
+import { metricIdentifier, metricKey } from '../core/metric-id.js';
 import {
   stableJson,
   type ExperimentSpec,
@@ -721,6 +721,39 @@ export async function executeSpecRun(
  * the evidence for those entries); a program that reports a different scale is
  * contradicting the record, which is the one case that must not be written.
  */
+export type ParsedMetricsOutput = {
+  metrics?: Record<string, unknown>;
+  scale?: unknown;
+  baselines?: unknown;
+};
+
+/**
+ * The value a declared metric has in a program's result dict.
+ *
+ * Exact key first; then metricKey — the comparison-side identity rule for
+ * keys a program writes by ear (src/core/metric-id.ts). Protocol metric names
+ * carry their definition as prose ("unseen-domain mean accuracy (%) averaged
+ * over the 4 leave-one-domain-out folds (PACS)") while the entry prints the
+ * bare identifier, and exact-string matching here made every full-run
+ * comparison item fail with "metrics missing or non-finite" for numbers the
+ * entry had just printed — the same #15 vocabulary gap fairness.ts and
+ * autonomy.ts already closed, reported in the full-run-machinery fixture.
+ */
+function lookupMetricValue(
+  metricMap: Record<string, unknown>,
+  expectedName: string,
+): number | undefined {
+  const direct = metricMap[expectedName];
+  if (typeof direct === 'number' && Number.isFinite(direct)) return direct;
+  const wanted = metricKey(expectedName);
+  for (const [key, value] of Object.entries(metricMap)) {
+    if (metricKey(key) === wanted && typeof value === 'number' && Number.isFinite(value)) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
 export function parseMetricsOutput(
   out: string,
   exitCode: number,
@@ -736,21 +769,41 @@ export function parseMetricsOutput(
   const baselines: RunBaselineValue[] = [];
   if (exitCode !== 0 || timedOut) return { metrics, baselines, parseFailure: null };
   const lines = out.split(/\r?\n/).filter((line) => line.trim());
-  let parsed: { metrics?: Record<string, unknown>; scale?: unknown; baselines?: unknown } | null =
-    null;
+  const asResult = (value: unknown): ParsedMetricsOutput | null => {
+    const candidate = value as { metrics?: Record<string, unknown>; scale?: unknown; baselines?: unknown } | null;
+    return candidate && typeof candidate.metrics === 'object' && candidate.metrics
+      ? candidate
+      : null;
+  };
+  let parsed: ParsedMetricsOutput | null = null;
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     try {
-      const candidate = JSON.parse(lines[i]!) as {
-        metrics?: Record<string, unknown>;
-        scale?: unknown;
-        baselines?: unknown;
-      };
-      if (candidate && typeof candidate.metrics === 'object' && candidate.metrics) {
-        parsed = candidate;
-        break;
-      }
+      parsed = asResult(JSON.parse(lines[i]!));
+      if (parsed) break;
     } catch {
       continue;
+    }
+  }
+  if (!parsed) {
+    // A pretty-printed JSON block is still JSON: the comparison worktree's
+    // smoke.py prints its metrics as an indented object, so no single line
+    // parses and the full run used to record DEPENDENCY_NOT_MET
+    // ("entry produced no metrics JSON line") for a method that had just
+    // printed its numbers. Line scan stays first (it picks the last object
+    // when an entry streams several); whole-output parse, then the balanced
+    // {...} slice when log noise surrounds the block, are the fallbacks.
+    const attempts: string[] = [out.trim()];
+    const start = out.indexOf('{');
+    const end = out.lastIndexOf('}');
+    if (start >= 0 && end > start) attempts.push(out.slice(start, end + 1));
+    for (const attempt of attempts) {
+      if (!attempt) continue;
+      try {
+        parsed = asResult(JSON.parse(attempt));
+      } catch {
+        continue;
+      }
+      if (parsed) break;
     }
   }
   const metricMap = parsed?.metrics ?? {};
@@ -771,8 +824,11 @@ export function parseMetricsOutput(
   }
   const missing: string[] = [];
   for (const expected of spec.metrics) {
-    const value = metricMap[expected.name];
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
+    const value = lookupMetricValue(metricMap, expected.name);
+    if (value === undefined) {
+      // Optional metrics are coverage, not a gate (MetricTarget.optional):
+      // recorded when the entry produces them, absent when it does not.
+      if (expected.optional) continue;
       missing.push(expected.name);
       continue;
     }
@@ -881,8 +937,15 @@ export async function runIdeaExperiment(
           `(a passing check is what promotes IMPLEMENTING to SMOKE_TESTED)`
         : meta.status === 'PROPOSED'
           ? `start implementation: ideaseek idea implement ${ideaId}`
-          : `walk back to implementation first: ideaseek idea set-status ${ideaId} NEEDS_REVISION ` +
-            `--reason "..." → ideaseek idea implement ${ideaId} → ideaseek idea check ${ideaId}`;
+          : meta.status === 'SUPPORTED' || meta.status === 'REJECTED'
+            ? // Terminal states have no outgoing transition — the only legal
+              // reopen is a new version (which restarts at PROPOSED).
+              `this idea is terminal: reopen it with ` +
+              `ideaseek idea revise ${ideaId} --kind engineering --summary "..." ` +
+              `(a new version restarts at PROPOSED), then ` +
+              `ideaseek idea set-status ${ideaId} IMPLEMENTING → ideaseek idea check ${ideaId}`
+            : `walk back to implementation first: ideaseek idea set-status ${ideaId} NEEDS_REVISION ` +
+              `--reason "..." → ideaseek idea implement ${ideaId} → ideaseek idea check ${ideaId}`;
     throw new IdeaseekError(
       'INVALID_STATE',
       `idea ${ideaId} is ${meta.status}; experiments start from SMOKE_TESTED. ${nextStep}`,

@@ -88,7 +88,55 @@ Rules:
 - Percent versus fraction shows up as a value above 1 next to a value at or below 1 for something
   both sides call an accuracy; state it as such, or state why both are already in the same system.
 - Do not treat a small difference as insignificant, or a large one as decisive, without saying what
-  spread the platform recorded (seeds, scales, ablations) — "insufficient evidence" is a verdict.`;
+  spread the platform recorded (seeds, scales, ablations) — "insufficient evidence" is a verdict.
+- Use ONLY what is shown above. Workspace files, older experiment records, and anything you could
+  look up are out of scope: if a number is not in "Recorded values" or the coverage line, do not
+  reason from it — the platform already selected the records that count, and citing anything else
+  makes this review about history instead of the comparison in front of you.`;
+
+/**
+ * What the review is told about the recorded spread.
+ *
+ * The verdict contract requires the agent to weigh "what spread the platform
+ * recorded (seeds, scales, ablations)" — but the context used to list only
+ * scales/seeds, so a careful agent could never see that the necessary-
+ * component ablations had already degraded the metric as predicted, and
+ * "insufficient evidence" became its only safe answer. The ablations join
+ * the coverage line as facts to weigh; citations stay limited to `facts`
+ * (the platform only re-reads those), so quoting them in citedValues would
+ * discard the verdict — context, not citable numbers.
+ */
+export function buildCoverageText(analysis: {
+  coverage: { scales: string[]; datasets: unknown[]; seeds: number; missing: string[] };
+  mechanismEvidence: {
+    ablationId: string;
+    mainValue: number | null;
+    ablationValue: number | null;
+    supports: boolean | null;
+  }[];
+}): string {
+  const spread =
+    analysis.mechanismEvidence.length > 0
+      ? analysis.mechanismEvidence
+          .map((entry) => {
+            const pair = `${entry.mainValue ?? 'n/a'}→${entry.ablationValue ?? 'n/a'}`;
+            const flag =
+              entry.supports === null
+                ? ''
+                : entry.supports
+                  ? ' [necessary holds]'
+                  : ' [NOT as predicted]';
+            return `${entry.ablationId} ${pair}${flag}`;
+          })
+          .join('; ')
+      : '(none recorded)';
+  return (
+    `scales=[${analysis.coverage.scales.join(', ')}] ` +
+    `datasets=${analysis.coverage.datasets.length} seeds=${analysis.coverage.seeds} ` +
+    `missing=${analysis.coverage.missing.join('; ') || '(none)'} · ` +
+    `ablations: ${spread}`
+  );
+}
 
 /**
  * Ask the agent for the comparative verdict.
