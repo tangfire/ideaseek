@@ -390,4 +390,100 @@ describe('ideaseek stale (difference preview)', () => {
     expect(rows.find((r) => r.id === 'novelty:alpha')?.status).toBe('stale');
     expect(rows.find((r) => r.id === 'review:alpha')?.status).toBe('stale');
   }, 180_000);
+
+  it('ages out a degraded novelty report on the freshness clock', async () => {
+    // A local-only prior-art pass is honest but weaker: fresh it counts as
+    // current (with a degraded note), past the clock it is stale like any
+    // outdated judgment — the preview must say which.
+    const dir = await makeProjectDir();
+    const cardPath = join(dir, 'card.json');
+    await writeFile(
+      cardPath,
+      JSON.stringify({
+        ideaId: 'alpha',
+        version: 1,
+        parentVersion: null,
+        status: 'DRAFT_COMPOSITION',
+        hypothesis: { statement: 'Drift lifts recall.', targetProblem: 'gap' },
+        paperEvidence: [{ paperRef: 'p1', statement: 'fedavg', evidence: 'p.1' }],
+        contradictions: ['prior work disagrees'],
+        novelty: { claim: 'term', uncertainty: 'thin', whyNotRestatement: 'new' },
+        mechanismChain: {
+          designPrincipleLink: 'x',
+          steps: [{ kind: 'observation', text: 'y' }],
+        },
+        nearestComparisons: [{ methodId: 'fedavg', difference: 'adds term', evidence: 'table 2' }],
+        componentNecessity: [],
+        competingExplanations: ['lr explains it'],
+        boundaryConditions: ['label-skew only'],
+        risks: ['noise'],
+        minimalExperiment: {
+          code: 'src/train.py',
+          data: 'smoke',
+          baselines: ['fedavg'],
+          metrics: ['dice'],
+          ablations: ['w/o term'],
+        },
+        falsification: { conditions: ['no gain'] },
+        budget: { maxRounds: 3, maxGpuMinutes: 60 },
+        stopConditions: ['budget'],
+        createdAt: 1,
+      }),
+      'utf8',
+    );
+    expect((await runCli(dir, ['idea', 'create', 'alpha', '--from-card', cardPath])).code).toBe(0);
+
+    const noveltyFile = join(dir, 'ideas', 'alpha', 'novelty.json');
+    const writeDegraded = (generatedAt: number): Promise<void> =>
+      writeFile(
+        noveltyFile,
+        JSON.stringify(
+          {
+            contract: 'novelty-check-v1',
+            ideaId: 'alpha',
+            cardVersion: 1,
+            inputHash: 'sha256:test',
+            generatedAt,
+            harnessRuntime: 'fake',
+            verdict: 'PROCEED',
+            score: 8,
+            positioning: 'local-only pass',
+            claims: [],
+            patents: [],
+            priorArtDegraded: true,
+            notes: [],
+            candidateRefs: [],
+          },
+          null,
+          2,
+        ),
+        'utf8',
+      );
+
+    const readNoveltyRow = async (): Promise<{ status: string; detail: string }> => {
+      const run = await runCli(dir, ['stale', '--idea', 'alpha', '--json']);
+      const payload = JSON.parse(run.stdout) as {
+        rows: { id: string; status: string; detail: string }[];
+      };
+      const novelty = payload.rows.find((r) => r.id === 'novelty:alpha');
+      expect(novelty, 'novelty row present').toBeDefined();
+      return novelty!;
+    };
+
+    await writeDegraded(Date.now());
+    const fresh = await readNoveltyRow();
+    expect(fresh.status).toBe('current');
+    expect(fresh.detail).toContain('prior-art degraded');
+
+    await writeDegraded(Date.now() - 7 * 24 * 60 * 60 * 1000 - 1_000);
+    const expiredRun = await runCli(dir, ['stale', '--idea', 'alpha', '--json']);
+    expect(expiredRun.code).toBe(2);
+    const payload = JSON.parse(expiredRun.stdout) as {
+      rows: { id: string; status: string; detail: string; invalidates: string[] }[];
+    };
+    const expired = payload.rows.find((r) => r.id === 'novelty:alpha');
+    expect(expired?.status).toBe('stale');
+    expect(expired?.detail).toContain('freshness clock expired');
+    expect(expired!.invalidates.join(' ')).toContain('degraded');
+  }, 180_000);
 });

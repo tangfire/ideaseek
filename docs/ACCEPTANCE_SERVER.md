@@ -4,6 +4,8 @@
 
 路径约定：**工作区根 = 本仓库的父目录**（下文 `<workspace>`，当前即 `/mnt/workspace`）。验收用的全新项目建在 `<workspace>/journey-a`（仓库之外，不污染仓库）。
 
+研究质量链（novelty 引证、基线充足性、证据档位、零方差、编译门、成稿审稿）的专项验收见 **`QUALITY_ACCEPTANCE.md`（Q0–Q5）**：与本文件阶段并行执行，论文质量相关断言以其为准。
+
 ## 铁律（违反即验收无效）
 
 1. **密钥零接触**：绝不读取、输出、代输任何 API key 值。模型 key 由用户亲自 export 到环境（`~/.bashrc`）；凭据文件（`~/.git-credentials` 等）绝不进入仓库、绝不打印。无 key 的阶段如实标 `SKIP (no credential)`，不得伪造通过。
@@ -119,7 +121,7 @@ node dist/cli.js doctor    # 记录 ok/warn/error；credentials 行只记 presen
 ### STAGE 11 — 并行多 idea + 对比算法 + 实验设计
 
 1. `ideate --round new --ideas 3`（无 key 用 fixture 卡片）→ 3 张 IdeaCard
-2. 对比算法：`comparison plan` → required 方法 → 源获取（**github 可达性是已知风险**）。**若某 required 方法无源可用：自己写一个最小可跑的基线实现**（如 FedAvg 骨架：读本地数据 → 按协议训练 → 打印指标 JSON）放进 `comparisons/<method-id>/`，以 `comparison smoke` 过门为准——**写完必须跑通，跑不通按第 2 节修复自主权修到通（3 次失败记 BLOCKED）**；确实无法完成则如实 SKIP 附探测证据
+2. 对比算法：`comparison plan` → required 方法 → 源获取（**github 可达性是已知风险**）。**若某 required 方法无源可用：自己写一个最小可跑的基线实现**（如 FedAvg 骨架：读本地数据 → 按协议训练 → 打印指标 JSON）放进 `comparisons/<method-id>/`，以 `comparison smoke` 过门为准——**写完必须跑通，跑不通按第 2 节修复自主权修到通（3 次失败记 BLOCKED）**；确实无法完成则如实 SKIP 附探测证据。**注意（质量门）：自写基线只允许用于 smoke 过门，不得作为论文证据——论文编译前必须有 ≥1 已发表基线通过 `comparison assess`（见 `QUALITY_ACCEPTANCE.md` Q2–Q3），否则编译被阻断**
 3. 每个 idea：create → IMPLEMENTING → 真计算 smoke 入口 → `idea check` 全绿
 4. **并行**：`idea run-ready --scale quick --json` → 断言多 idea 一次放行（queued 空、RunResult 时间窗重叠证据）
 5. `protocol propose` → `confirm protocol`

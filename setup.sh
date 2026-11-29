@@ -57,6 +57,31 @@ esac
 # pins hashes). International or locked-down networks override it.
 IDEASEEK_NPM_REGISTRY="${IDEASEEK_NPM_REGISTRY:-https://registry.npmmirror.com}"
 
+# DSW 感知的持久化工具前缀：ModelScope DSW 重启会清空 /usr/local 与
+# $HOME，只有工作区卷幸存——node/pnpm 装在这里，重跑本脚本只是快速
+# 软链，而不是每个会话重新下载 node + npm i -g pnpm。显式
+# IDEASEEK_NODE_PREFIX 优先；没有 /mnt/workspace 的机器返回空、走原
+# 路径（/usr/local 或 ~/.local），行为不变。
+resolve_persistent_node_prefix() {
+  if [ -n "${IDEASEEK_NODE_PREFIX:-}" ]; then
+    printf '%s' "$IDEASEEK_NODE_PREFIX"
+    return
+  fi
+  if [ -d /mnt/workspace ] && [ -w /mnt/workspace ]; then
+    printf '%s' "/mnt/workspace/.ideaseek-tools/node"
+    return
+  fi
+  printf ''
+}
+PERSISTENT_NODE_PREFIX="$(resolve_persistent_node_prefix)"
+# bootstrap 里 legacy 分支只在为空时兜底；pnpm store 与工具目录重定向只认持久化前缀。
+if [ -n "$PERSISTENT_NODE_PREFIX" ]; then
+  PERSISTENT_TOOLS_DIR="$(dirname "$PERSISTENT_NODE_PREFIX")"
+else
+  PERSISTENT_TOOLS_DIR=""
+fi
+NODE_PREFIX="$PERSISTENT_NODE_PREFIX"
+
 step "Checking required tools"
 
 # Git
@@ -72,16 +97,20 @@ fi
 # missing or too old (Linux/macOS; the tarball layout matches nodejs.org).
 NODE_REQUIRED_MAJOR=24
 NODE_REQUIRED_MINOR=9
-node_ok() {
-  command -v node >/dev/null 2>&1 || return 1
-  local ver major rest minor
-  ver=$(node --version 2>/dev/null | tr -d 'v') || return 1
+node_bin_ok() {
+  local bin="$1" ver major rest minor
+  ver=$("$bin" --version 2>/dev/null | tr -d 'v') || return 1
   major=${ver%%.*}
   rest=${ver#*.}
   minor=${rest%%.*}
   case "${major}${minor}" in *[!0-9]* | '') return 1 ;; esac
   [ "$major" -gt "$NODE_REQUIRED_MAJOR" ] && return 0
-  [ "$major" -eq "$NODE_REQUIRED_MAJOR" ] && [ "$minor" -ge "$NODE_REQUIRED_MINOR" ]
+  [ "$major" -eq "$NODE_REQUIRED_MAJOR" ] && [ "$minor" -ge "$NODE_REQUIRED_MINOR" ] && return 0
+  return 1
+}
+node_ok() {
+  command -v node >/dev/null 2>&1 || return 1
+  node_bin_ok "$(command -v node)"
 }
 
 if ! node_ok; then
@@ -100,23 +129,18 @@ if ! node_ok; then
       esac
       if [ -n "$NARCH" ] && command -v curl >/dev/null 2>&1; then
         NODE_V=v24.19.0
-        NODE_PREFIX=/usr/local/lib/node-ideaseek
+        if [ -z "$NODE_PREFIX" ]; then
+          NODE_PREFIX=/usr/local/lib/node-ideaseek
+          if [ "$(id -u)" -ne 0 ] && [ ! -w /usr/local ]; then
+            NODE_PREFIX="$HOME/.local/lib/node-ideaseek"
+          fi
+        fi
         NODE_LINK=/usr/local/bin
         if [ "$(id -u)" -ne 0 ] && [ ! -w /usr/local ]; then
-          NODE_PREFIX="$HOME/.local/lib/node-ideaseek"
           NODE_LINK="$HOME/.local/bin"
           mkdir -p "$NODE_LINK"
         fi
-        NODE_TAR="/tmp/node-${NODE_V}-${NOS}-${NARCH}.tar.xz"
-        if curl -fsSL --max-time 300 \
-          "https://registry.npmmirror.com/-/binary/node/${NODE_V}/node-${NODE_V}-${NOS}-${NARCH}.tar.xz" \
-          -o "$NODE_TAR" 2>/dev/null ||
-          curl -fsSL --max-time 300 \
-            "https://nodejs.org/dist/${NODE_V}/node-${NODE_V}-${NOS}-${NARCH}.tar.xz" \
-            -o "$NODE_TAR" 2>/dev/null; then
-          mkdir -p "$NODE_PREFIX"
-          tar -xJf "$NODE_TAR" -C "$NODE_PREFIX" --strip-components=1
-          rm -f "$NODE_TAR"
+        link_node_binaries() {
           ln -sf "$NODE_PREFIX/bin/node" "$NODE_LINK/node"
           ln -sf "$NODE_PREFIX/bin/npm" "$NODE_LINK/npm"
           ln -sf "$NODE_PREFIX/bin/npx" "$NODE_LINK/npx"
@@ -124,10 +148,29 @@ if ! node_ok; then
           # 否则每个新 shell 都重新 bootstrap 一次（观察项 I5 的根因）。
           ensure_persistent_path "$NODE_LINK"
           export PATH="$NODE_LINK:$PATH"
-          info "node $(node --version) → $NODE_LINK/node"
+        }
+        if node_bin_ok "$NODE_PREFIX/bin/node"; then
+          # 持久化前缀里已有合格 node（DSW 重启只清 /usr/local，不清工作区）
+          # ——重新软链即可，跳过整个下载。
+          link_node_binaries
+          info "node $(node --version) → $NODE_PREFIX (persisted, relinked)"
         else
-          fail "node download failed (npmmirror + nodejs.org both unreachable)"
-          exit 1
+          NODE_TAR="/tmp/node-${NODE_V}-${NOS}-${NARCH}.tar.xz"
+          if curl -fsSL --max-time 300 \
+            "https://registry.npmmirror.com/-/binary/node/${NODE_V}/node-${NODE_V}-${NOS}-${NARCH}.tar.xz" \
+            -o "$NODE_TAR" 2>/dev/null ||
+            curl -fsSL --max-time 300 \
+              "https://nodejs.org/dist/${NODE_V}/node-${NODE_V}-${NOS}-${NARCH}.tar.xz" \
+              -o "$NODE_TAR" 2>/dev/null; then
+            mkdir -p "$NODE_PREFIX"
+            tar -xJf "$NODE_TAR" -C "$NODE_PREFIX" --strip-components=1
+            rm -f "$NODE_TAR"
+            link_node_binaries
+            info "node $(node --version) → $NODE_LINK/node"
+          else
+            fail "node download failed (npmmirror + nodejs.org both unreachable)"
+            exit 1
+          fi
         fi
       else
         fail "node >= 24.9 required and cannot auto-install on this platform"
@@ -201,6 +244,15 @@ worker_deps_ok() {
   local venv="$1"
   [ -x "$venv/bin/python" ] && "$venv/bin/python" -c 'import pypdf, pdfplumber' 2>/dev/null
 }
+# venv 存在但其 python 跑不起来 = 上一个 pod 留下的死链（符号链接指向已
+# 蒸发的旧 python）。`python3 -m venv` 对这种半坏 venv 不修复——ensurepip
+# 起不来，venv 模块以 `Error: [Errno 2] ... .venv/bin/python3` 整体退出。
+# venv 是纯生成物，坏了就整目录重建。
+worker_venv_broken() {
+  local venv="$1"
+  [ -e "$venv" ] || return 1
+  ! "$venv/bin/python" -c 'import sys' >/dev/null 2>&1
+}
 if command -v python3 >/dev/null 2>&1 || command -v python >/dev/null 2>&1; then
   WORKER_VENV="$(pwd)/worker/python/.venv"
   if worker_deps_ok "$WORKER_VENV"; then
@@ -208,6 +260,10 @@ if command -v python3 >/dev/null 2>&1 || command -v python >/dev/null 2>&1; then
   else
     step "Installing Python worker dependencies"
     PYBIN="$(command -v python3 || command -v python)"
+    if worker_venv_broken "$WORKER_VENV"; then
+      warn "stale worker venv from a previous pod (broken python links) — recreating"
+      rm -rf "$WORKER_VENV"
+    fi
     if "$PYBIN" -m venv "$WORKER_VENV" &&
       "$WORKER_VENV/bin/pip" install --quiet -r worker/python/requirements.txt &&
       worker_deps_ok "$WORKER_VENV"; then
@@ -248,7 +304,15 @@ fi
 
 step "Installing IdeaSeek dependencies"
 info "npm registry: $IDEASEEK_NPM_REGISTRY (override: IDEASEEK_NPM_REGISTRY=...)"
-pnpm install --registry="$IDEASEEK_NPM_REGISTRY"
+if [ -n "$PERSISTENT_NODE_PREFIX" ]; then
+  # 持久化前缀 → 下载缓存放同级目录：DSW 重启后 pnpm install 秒级完成，
+  # 全新克隆/修复依赖也不用重拉几百 MB（workspace 卷是唯一持久的位置）。
+  PNPM_STORE="$(dirname "$PERSISTENT_NODE_PREFIX")/pnpm-store"
+  info "pnpm store: $PNPM_STORE (persistent)"
+  pnpm install --registry="$IDEASEEK_NPM_REGISTRY" --store-dir "$PNPM_STORE"
+else
+  pnpm install --registry="$IDEASEEK_NPM_REGISTRY"
+fi
 
 step "Building IdeaSeek"
 pnpm build
@@ -274,6 +338,18 @@ npm link 2>/dev/null || {
 # 用户下个 shell 要靠系统 PATH 目录里的软链找到 ideaseek/pnpm）
 persist_link ideaseek || true
 persist_link pnpm || true
+
+# 通用持久化工具目录：工作区卷上自建的 bin/（用户迁移进来的任何可执行
+# 文件）挂上 PATH——setup.sh 只认目录、不认具体工具名，第三方 CLI 的
+# 迁移命令见 docs/QUALITY_ACCEPTANCE.md。目录不存在则完全静默。
+if [ -n "$PERSISTENT_TOOLS_DIR" ] && [ -d "$PERSISTENT_TOOLS_DIR/bin" ]; then
+  ensure_persistent_path "$PERSISTENT_TOOLS_DIR/bin"
+  case ":$PATH:" in
+    *":$PERSISTENT_TOOLS_DIR/bin:"*) ;;
+    *) export PATH="$PERSISTENT_TOOLS_DIR/bin:$PATH" ;;
+  esac
+  info "tools bin on PATH: $PERSISTENT_TOOLS_DIR/bin"
+fi
 
 # Verify
 if command -v ideaseek >/dev/null 2>&1; then

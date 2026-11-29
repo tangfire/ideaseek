@@ -319,6 +319,9 @@ export interface IdeaExperimentOutcome {
   failure: { category: RunFailureCategory; summary: string } | null;
   exitCode: number;
   statusAfter: string;
+  /** True when the judged novelty report's prior-art search was degraded
+   * (local index only, no web tools) — surfaced as a CLI warning. */
+  noveltyDegraded?: boolean;
 }
 
 export interface RunIdeaExperimentOptions {
@@ -1003,8 +1006,10 @@ export async function runIdeaExperiment(
 
   // Novelty gate (capability 4): a current ABANDON verdict stops the run
   // unless an audited --waive-novelty reason was provided (CLI records it).
+  // A fresh degraded (local-only) report proceeds with a warning flag; once
+  // its freshness clock expires it blocks like any stale report.
   const novelty = await readNoveltyReport(projectRoot, ideaId);
-  assertNoveltyClear(
+  const noveltyGate = assertNoveltyClear(
     novelty,
     { ideaId, cardVersion: meta.currentVersion },
     { waiveNovelty: opts.waiveNovelty },
@@ -1157,6 +1162,7 @@ export async function runIdeaExperiment(
     failure: exec.failure,
     exitCode: succeeded ? 0 : 1,
     statusAfter,
+    noveltyDegraded: noveltyGate.degraded,
   };
 }
 

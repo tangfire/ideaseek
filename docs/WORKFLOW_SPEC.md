@@ -33,7 +33,7 @@ INIT
 - `PAPER_ANALYSIS`：论文卡片 schema 和证据校验通过；失败论文被标记而不是丢失。
 - `DATA_READY`：dataset card、数据质量、切分规则和指标方向已确认。
 - `PROTOCOL_PROPOSED`：平台根据论文、comparison 代码、数据集和可选插件输出生成 `ExperimentalProtocolProposal`，覆盖字段/样本单位、切分、泄漏检查、baseline 入口、指标、smoke test、资源、消融和支持/否证判据。
-- `PROTOCOL_REVIEW`：证据、泄漏、可行性和公平比较检查通过；只有关键科学歧义需要用户确认，协议锁定后才能进入 comparison 运行。
+- `PROTOCOL_REVIEW`：证据、泄漏、可行性和公平比较检查通过；只有关键科学歧义需要用户确认，协议锁定后才能进入 comparison 运行。`confirm protocol` 交叉校验协议声明的 `baselineEntries` ⊆ 已注册 comparison，缺口拒绝锁定并给出注册命令。
 - `COMPARISON_REPRODUCTION`：所有 required comparison 都有来源和实现计划。
 - `BASELINE_VALIDATED`：所有 required comparison 有可运行结果并通过合理性检查；官方代码、兼容修复和论文重实现分别标记。
 - `IDEA_GENERATION`：每个候选有论文证据、baseline 局限、可检验假设和停止条件。
@@ -67,6 +67,8 @@ PROPOSED → IMPLEMENTING → SMOKE_TESTED → RUNNING
 
 `NEEDS_REVISION` 可以生成同一 idea 的新版本；科学假设发生变化时创建新 idea，并链接 `parent_idea_id`。不同 idea 的代码和结果不能混合。
 
+进入 `SUPPORTED` 前必须已有 analysis 判定产物与 `evidence-strength-v1` 判定；种子数按结果行实测不同值计数——声明 ≥2 seeds 却逐位相同（零方差）阻断 `SUPPORTED`，`--waive-zero-variance` 记录 Decision 豁免。
+
 ## Comparison 状态
 
 ```text
@@ -76,6 +78,8 @@ CANDIDATE → ACCEPTED → SOURCE_RESOLVED → IMPLEMENTED
 ```
 
 `EXCLUDED` 必须有用户或配置原因；Agent 不得静默跳过 required 方法。
+
+注册表为空（0 条比较）时 comparison gate 阻断并提示 `ideaseek comparison discover`，零基线不再放行；comparison 来源默认 `asserted`（用户断言），`official-code` 等身份须经证据核验后才可标注。
 
 ## Checkpoint
 

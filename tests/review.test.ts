@@ -291,8 +291,14 @@ describe('fresh-context idea review (ARIS auto-review-loop)', () => {
     expect(onDisk.scope).toEqual({
       refs: expect.arrayContaining([`ideas/${IDEA_ID}/idea.json`]),
       // The novelty report's absence is a declared scope gap (the rubric
-      // names it as a weakness), not silence.
-      unavailable: [`ideas/${IDEA_ID}/novelty.json (no novelty report yet)`],
+      // names it as a weakness), not silence. Dataset provenance gaps
+      // travel the same way — the reviewer must see what data evidence
+      // is built on, or toy-vs-real is unjudgeable.
+      unavailable: [
+        `ideas/${IDEA_ID}/novelty.json (no novelty report yet)`,
+        'knowledge/dataset-candidates.json (no dataset discovery yet)',
+        'knowledge/dataset-acquisitions.json (nothing acquired yet)',
+      ],
       unmatchedPaperRefs: [],
     });
     expect(onDisk.score).toBe(7);
@@ -326,9 +332,12 @@ describe('fresh-context idea review (ARIS auto-review-loop)', () => {
     expect(result.artifact.inputs.some((input) => input.kind === 'papercard')).toBe(false);
     expect(result.artifact.inputs.some((input) => input.kind === 'ideacard')).toBe(true);
     // The papercard is missing here; experiment inputs were seeded. The
-    // novelty report's absence travels as a declared scope gap too.
+    // novelty report's absence travels as a declared scope gap too, as do
+    // the dataset provenance files (never discovered / never acquired).
     expect(result.artifact.scope.unavailable).toEqual([
       `ideas/${IDEA_ID}/novelty.json (no novelty report yet)`,
+      'knowledge/dataset-candidates.json (no dataset discovery yet)',
+      'knowledge/dataset-acquisitions.json (nothing acquired yet)',
     ]);
     expect(await listReviews(dir, IDEA_ID)).toHaveLength(1);
   });
@@ -342,11 +351,59 @@ describe('fresh-context idea review (ARIS auto-review-loop)', () => {
     expect(result.version).toBe(1);
     expect(result.artifact.scope.unavailable).toEqual([
       `ideas/${IDEA_ID}/novelty.json (no novelty report yet)`,
+      'knowledge/dataset-candidates.json (no dataset discovery yet)',
+      'knowledge/dataset-acquisitions.json (nothing acquired yet)',
       `ideas/${IDEA_ID}/experiments/analysis.json`,
       `ideas/${IDEA_ID}/experiments/*-v*.json (no run results)`,
       `ideas/${IDEA_ID}/handoff/handoff.json`,
     ]);
     expect(await listReviews(dir, IDEA_ID)).toHaveLength(1);
+  });
+
+  it('carries dataset discovery and acquisition provenance into the review', async () => {
+    // The rubric now judges dataset quality; the context must actually
+    // contain the provenance files or the axis would be asked without
+    // evidence — the same defect novelty/comparisons inputs fixed.
+    const { dir, runtime } = await seedProject();
+    const harness = await fakeHarness();
+    const candidates = JSON.stringify(
+      { candidates: [{ id: 'pacmig', source: 'paper', fit: 'domain generalization' }], notes: [] },
+      null,
+      2,
+    );
+    const acquisitions = JSON.stringify(
+      {
+        schemaVersion: 1,
+        records: [
+          {
+            relPath: 'datasets/pacmig/train.csv',
+            sha256: 'a'.repeat(64),
+            bytes: 1024,
+            sourceUrl: 'https://example.org/pacmig.csv',
+            at: 1,
+          },
+        ],
+      },
+      null,
+      2,
+    );
+    await writeFile(join(dir, 'knowledge', 'dataset-candidates.json'), candidates, 'utf8');
+    await writeFile(join(dir, 'knowledge', 'dataset-acquisitions.json'), acquisitions, 'utf8');
+
+    const result = await runReview({ runtime, ideaId: IDEA_ID, kind: 'idea-review', harness });
+    const byKind = new Map(result.artifact.inputs.map((input) => [input.kind, input]));
+    expect(byKind.get('dataset-candidates')?.ref).toBe('knowledge/dataset-candidates.json');
+    expect(byKind.get('dataset-acquisitions')?.ref).toBe('knowledge/dataset-acquisitions.json');
+    expect(
+      result.artifact.scope.unavailable.filter((entry) => entry.startsWith('knowledge/dataset')),
+    ).toEqual([]);
+    // Hashes pin the exact provenance files the reviewer saw.
+    expect(byKind.get('dataset-candidates')?.sha256).toBe(
+      await sha256OfFile(join(dir, 'knowledge', 'dataset-candidates.json')),
+    );
+    expect(byKind.get('dataset-acquisitions')?.sha256).toBe(
+      await sha256OfFile(join(dir, 'knowledge', 'dataset-acquisitions.json')),
+    );
   });
 
   it('writes the file but no event when the project has no run yet', async () => {
@@ -606,6 +663,7 @@ describe('review output contracts', () => {
     const contract = OUTPUT_CONTRACTS['idea-review'];
     expect(contract).toContain('novelty');
     expect(contract).toContain('baseline strength');
+    expect(contract).toContain('dataset quality');
     expect(contract).toContain('evidence strength');
     expect(contract).toContain('sourceKind');
     expect(contract).toContain('zeroVariance');

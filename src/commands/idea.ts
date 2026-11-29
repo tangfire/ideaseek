@@ -3197,6 +3197,7 @@ export function registerIdeaCommand(program: Command): void {
                   metrics: outcome.metrics,
                   failure: outcome.failure,
                   statusAfter: outcome.statusAfter,
+                  noveltyDegraded: outcome.noveltyDegraded ?? false,
                   waiverSeq,
                 }),
               );
@@ -3240,6 +3241,12 @@ export function registerIdeaCommand(program: Command): void {
                   process.stdout.write(`  decision recorded (event #${decision.seq})\n`);
                 }
               }
+            }
+            if (outcome.noveltyDegraded) {
+              process.stderr.write(
+                `warning: novelty prior-art degraded (local index only, no web tools) — ` +
+                  `refresh when web access exists: ideaseek idea novelty ${ideaId} --force\n`,
+              );
             }
             return outcome.exitCode;
           } finally {
@@ -3351,7 +3358,8 @@ export function registerIdeaCommand(program: Command): void {
                 process.stdout.write(
                   `  ${entry.ok ? 'ok  ' : 'FAIL'} ${outcome.specId} v${outcome.version}  ` +
                     `${outcome.alreadyRecorded ? 'already recorded' : outcome.resultStatus}` +
-                    `${outcome.failure ? ` (${outcome.failure.category}: ${outcome.failure.summary})` : ''}\n`,
+                    `${outcome.failure ? ` (${outcome.failure.category}: ${outcome.failure.summary})` : ''}` +
+                    `${outcome.noveltyDegraded ? '  [novelty degraded]' : ''}\n`,
                 );
                 for (const metric of outcome.metrics) {
                   process.stdout.write(`        ${metric.name} = ${metric.value}\n`);
