@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.2",
+    "pdfjs-dist": "^6.5.438",
     "react": "19.1.10",
     "react-dom": "19.1.10",
     "wouter": "^3.13.0"

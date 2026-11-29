@@ -73,7 +73,7 @@ async (page) => {
   await page.getByRole('button', { name: '补充论文', exact: true }).click();
   const submit = page.getByRole('button', { name: '提交材料', exact: true });
   await submit.click();
-  await page.getByText('请粘贴论文正文或摘要。', { exact: true }).waitFor();
+  await page.getByText('请粘贴论文正文或摘要，或上传文件提取。', { exact: true }).waitFor();
   check(materialPosts.length === 0, '空内容也发出了登记请求');
 
   await page.getByRole('textbox', { name: '论文正文内容' }).fill('可复现实验与证据链验证研究想法。');

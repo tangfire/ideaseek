@@ -32,6 +32,8 @@ coverage/
 
 # Large/private files
 *.pdf
+# …except the handcrafted browser-test fixture (676B, generated, no user content)
+!web/console/test/fixtures/*.pdf
 *.zip
 *.tar
 *.tar.gz

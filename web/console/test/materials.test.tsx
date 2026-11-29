@@ -26,6 +26,15 @@ describe('论文材料表单', () => {
     expect(html).toContain('200KB');
     expect(html).toContain('前 200 字预览');
   });
+
+  it('提供文件提取入口：accept 白名单、提取说明与粘贴兜底文案', () => {
+    const html = renderToStaticMarkup(<MaterialForm projectId="prj-1" runExternalId="run-1" />);
+    expect(html).toContain('或上传文件提取文本');
+    expect(html).toContain('accept=".pdf,.txt,.md,.csv,.json');
+    expect(html).toContain('选择后自动填入上方文本框');
+    expect(html).toContain('扫描件 PDF 请直接粘贴文本');
+    expect(html).toContain('或在下方上传文件自动提取');
+  });
 });
 
 describe('阶段详情的材料缺口', () => {

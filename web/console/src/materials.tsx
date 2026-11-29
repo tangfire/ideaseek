@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { mutateJson, requestJson } from './api';
+import { mutateJson, requestJson, uploadFile } from './api';
+import { extractFileText, isSupportedFile } from './extract-text';
 
 const APP = '/functions/v1/app';
 
@@ -51,17 +52,76 @@ export function MaterialForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [extractBusy, setExtractBusy] = useState(false);
+  const [sourceFile, setSourceFile] = useState<File | null>(null);
+  const [uploadNote, setUploadNote] = useState<string | null>(null);
+
+  /** 选文件 → 提取文本进文本框（可编辑）；原文件在提交时才上传，放弃选择不产生孤儿文件。 */
+  async function pickFile(next: File | null) {
+    if (!next) return;
+    setError(null);
+    setNotice(null);
+    setUploadNote(null);
+    if (!isSupportedFile(next)) {
+      setSourceFile(null);
+      setError('只支持 PDF、TXT、MD、CSV、JSON 文件。');
+      return;
+    }
+    if (content.trim() && !window.confirm('用文件提取的文本替换当前文本框内容？')) {
+      setSourceFile(null);
+      return;
+    }
+    setExtractBusy(true);
+    try {
+      const result = await extractFileText(next);
+      setContent(result.text);
+      setKind('paper_text');
+      setTitle((current) => (current.trim() ? current : next.name.replace(/\.[^.]+$/, '').slice(0, 200)));
+      setSourceFile(next);
+      setNotice(`已从 ${next.name} 提取 ${result.text.length} 字${result.truncated ? '（超出 200KB 上限已截断）' : ''}，可在文本框修改后提交。`);
+    } catch (err) {
+      setSourceFile(null);
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExtractBusy(false);
+    }
+  }
+
+  /** 提交时才上传原文件（尽力而为）：失败不拦材料登记，如实提示。 */
+  async function uploadSource(): Promise<string | null> {
+    if (!sourceFile) return null;
+    const safeName = sourceFile.name.replace(/[^\w.\-]+/g, '_').slice(-80) || 'paper-upload';
+    const mime = sourceFile.type === 'application/pdf' ? 'application/pdf'
+      : /\.json$/i.test(sourceFile.name) ? 'application/json'
+      : /\.csv$/i.test(sourceFile.name) ? 'text/csv'
+      : 'text/plain';
+    const form = new FormData();
+    form.append('file', new File([sourceFile], sourceFile.name, { type: mime }), safeName);
+    form.append('path', `papers/${safeName}`);
+    try {
+      const uploaded = await uploadFile<{ ok: boolean; file: { external_file_id: string } }>(
+        `${APP}/projects/${encodeURIComponent(projectId)}/files`,
+        form,
+      );
+      return uploaded.file.external_file_id;
+    } catch (err) {
+      setUploadNote(`原文件保存失败（${err instanceof Error ? err.message : String(err)}），文本仍会提交。`);
+      return null;
+    }
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!content.trim()) {
-      setError('请粘贴论文正文或摘要。');
+      setError('请粘贴论文正文或摘要，或上传文件提取。');
       return;
     }
     setBusy(true);
     setError(null);
     setNotice(null);
+    setUploadNote(null);
     try {
+      const sourceFileId = await uploadSource();
       const result = await mutateJson<{ ok: boolean; backfilled_tasks: number }>(
         `${APP}/projects/${encodeURIComponent(projectId)}/materials`,
         {
@@ -71,11 +131,13 @@ export function MaterialForm({
             content,
             ...(title.trim() ? { title: title.trim() } : {}),
             ...(runExternalId ? { run: runExternalId } : {}),
+            ...(sourceFileId ? { source_file_id: sourceFileId } : {}),
           }),
         },
       );
       setContent('');
       setTitle('');
+      setSourceFile(null);
       setNotice(
         result.backfilled_tasks > 0
           ? `已补充，回填 ${result.backfilled_tasks} 个分析任务。`
@@ -111,10 +173,29 @@ export function MaterialForm({
           value={content}
           onChange={(event) => setContent(event.target.value)}
           rows={8}
-         placeholder="粘贴论文正文或摘要，最多 200KB。"
+         placeholder="粘贴论文正文或摘要，最多 200KB；或在下方上传文件自动提取。"
           style={{ width: '100%' }}
         />
       </label>
+      <div style={{ marginTop: 8 }}>
+        <label>
+          或上传文件提取文本{' '}
+          <input
+            type="file"
+            accept=".pdf,.txt,.md,.csv,.json,application/pdf,text/plain,text/csv,application/json"
+            disabled={busy || extractBusy}
+            onChange={(event) => void pickFile(event.target.files?.item(0) ?? null)}
+          />
+        </label>
+        <p className="muted" style={{ fontSize: 14, margin: '6px 0 0' }}>
+          {extractBusy
+            ? '正在从文件提取文本…'
+            : '选择后自动填入上方文本框（提交前可修改）；提交时原文件一并存入 papers/。扫描件 PDF 请直接粘贴文本。'}
+        </p>
+        {uploadNote ? (
+          <p className="muted" style={{ fontSize: 14, margin: '6px 0 0' }}>{uploadNote}</p>
+        ) : null}
+      </div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
         <button className="btn-primary" type="submit" disabled={busy}>
           {busy ? '正在提交…' : '提交材料'}
