@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -58,9 +58,21 @@ describe.skipIf(!BASH)('setup.sh persistent node prefix', () => {
     expect(runResolve({ IDEASEEK_NODE_PREFIX: '/custom/tools/node' })).toBe('/custom/tools/node');
   });
 
-  it('returns empty on machines without /mnt/workspace (legacy layout)', () => {
-    expect(runResolve({})).toBe('');
-  });
+  // 分支断言跟着机器实际状态走：DSW 验收机上 /mnt/workspace 存在，legacy
+  // 断言的前提（机器没有工作区卷）不成立，只能在真的没有该目录的机器上跑。
+  it.skipIf(existsSync('/mnt/workspace'))(
+    'returns empty on machines without /mnt/workspace (legacy layout)',
+    () => {
+      expect(runResolve({})).toBe('');
+    },
+  );
+
+  it.skipIf(!existsSync('/mnt/workspace'))(
+    'returns the workspace prefix on machines with /mnt/workspace (DSW layout)',
+    () => {
+      expect(runResolve({})).toBe('/mnt/workspace/.ideaseek-tools/node');
+    },
+  );
 
   it('wires the DSW path, the relink fast-path and the persistent pnpm store', () => {
     // Static pins for the branches CI cannot execute: the workspace prefix,
