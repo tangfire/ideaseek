@@ -395,11 +395,13 @@ export async function fileDeleteView(
   for (const row of ready) {
     if (row.referenced_count > 0) throw new BackendError('invalid_input:file_referenced', 409);
     // 无触发器维护计数：删前重查实际引用（cloud_material.source_file_id 是当前唯一引用面）。
-    const refs = rows<{ id: string }>(
-      await db.from<{ id: string }>('cloud_material').select('id').eq('source_file_id', row.id).limit(1),
+    // 撤回（软删）的材料不再消费文件——指针保留作历史，但不构成删除阻拦，
+    // 否则引用过一次的文件永远删不掉（部署态实测出的死端）。
+    const refs = rows<{ id: string; status: string }>(
+      await db.from<{ id: string; status: string }>('cloud_material').select('id,status').eq('source_file_id', row.id).limit(50),
       BackendError,
     );
-    if (refs.length > 0) throw new BackendError('invalid_input:file_referenced', 409);
+    if (refs.some((ref) => ref.status !== 'superseded')) throw new BackendError('invalid_input:file_referenced', 409);
   }
 
   const survivors: FileRow[] = [];

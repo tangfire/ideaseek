@@ -333,6 +333,13 @@ test('13 引用保护：referenced_count>0 或材料指向该文件 → 409，�
   const byActual = await call(owner, '/files/papers%2Fcited.txt?external_id=prj-files', { method: 'DELETE' });
   assert.equal(byActual.status, 409, '宁可误拒不可误删');
   assert.equal(fake.rowsOf('cloud_file').find((candidate) => candidate.path === 'papers/cited.txt')!.status, 'ready');
+
+  // 材料撤回（软删）后指针保留但不再阻拦：否则引用过一次的文件永远删不掉。
+  const material = fake.rowsOf('cloud_material').find((candidate) => candidate.source_file_id === row.id)!;
+  material.status = 'superseded';
+  const afterWithdraw = await call(owner, '/files/papers%2Fcited.txt?external_id=prj-files', { method: 'DELETE' });
+  assert.equal(afterWithdraw.status, 200, afterWithdraw.raw);
+  assert.equal(fake.rowsOf('cloud_file').find((candidate) => candidate.path === 'papers/cited.txt')!.status, 'superseded');
 });
 
 test('14 octet-stream 降级路：X-File-Path 传元数据，全链路可用', async () => {
