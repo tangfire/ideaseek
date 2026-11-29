@@ -21,6 +21,7 @@ export default defineConfig({
       'tests/ink-interactive.test.ts',
       'tests/cli.e2e.test.ts',
       'tests/idea-workspace.test.ts',
+      'tests/repl-ux.test.ts',
     ],
     globalSetup: ['tests/global-setup.ts'],
     testTimeout: 30_000,

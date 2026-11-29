@@ -290,6 +290,42 @@ describe('ideaseek paper plan (e2e, fake harness)', () => {
     await expect(readFile(planFile(dir), 'utf8')).rejects.toThrow();
   }, 60_000);
 
+  it('refuses supported claims when no idea analysis records verdict=supported (zero writes)', async () => {
+    // Claim/verdict reconciliation: the model may not declare a supported
+    // claim while every idea analysis says otherwise (or does not exist) —
+    // the shipped bad paper leaned on exactly such a claim.
+    const dir = await makeProjectDir();
+    const supportedPlan = JSON.stringify({
+      paperType: 'empirical-study',
+      venue: 'ICLR',
+      maxPages: 9,
+      contribution: 'Fixture contribution for the claim/verdict reconciliation gate.',
+      claimsEvidence: [
+        {
+          claim: 'The persisted results bear on the research question',
+          evidence: [{ source: 'context', location: 'Research question: unknown' }],
+          status: 'supported',
+        },
+      ],
+      structure: [
+        { section: '§0 Abstract', purpose: 'state the contribution', keyPoints: ['contribution'] },
+      ],
+      figurePlan: [
+        { id: 'fig-1', kind: 'bar', caption: 'Fake main result figure', supportsClaims: ['c'] },
+      ],
+      citationPlan: [{ topic: 'related work', candidates: ['fake-citation-1'] }],
+      reviewerFeedback: { verdict: 'REVIEW_UNAVAILABLE', notes: [] },
+      nextSteps: ['fixture: draft the introduction'],
+    });
+    const refused = await runCli(dir, ['paper', 'plan', '--harness', 'fake'], {
+      IDEASEEK_FAKE_PAPER_PLAN_OUTPUT: supportedPlan,
+    });
+    expect(refused.code, refused.stdout + refused.stderr).toBe(2);
+    expect(refused.stderr).toContain('supported claim');
+    expect(refused.stderr).toContain('ideaseek idea analyze');
+    await expect(readFile(planFile(dir), 'utf8')).rejects.toThrow();
+  }, 60_000);
+
   it('maps quota blocks to exit 2 with nothing written, then recovers', async () => {
     const dir = await makeProjectDir();
     const blocked = await runCli(dir, ['paper', 'plan', '--harness', 'fake'], {
