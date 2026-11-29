@@ -18,6 +18,7 @@ import { accessView, grantCreate, grantRevoke, shareCreate, shareRevoke } from '
 import { stepView } from './engine/step-driver.ts';
 import { registerAccount, loginAccount, logoutAccount, authMe } from './accounts.ts';
 import { resourceView } from './resources.ts';
+import { materialCreateView, materialListView, materialDeleteView } from './materials.ts';
 
 export interface Deps {
   db: Db;
@@ -341,6 +342,13 @@ export function application(deps: Deps) {
       return resourceView(db, viewer, externalId, externalRunId, BackendError);
     }
 
+    if (path === '/views/materials' && request.method === 'GET') {
+      const externalId = url.searchParams.get('external_id');
+      if (!externalId) throw new BackendError('invalid_input', 400);
+      const viewer = await resolveViewer(request, db, BackendError);
+      return materialListView(db, viewer, externalId, BackendError);
+    }
+
     // M6: 审批信箱（F11）
     if (path === '/views/approvals' && request.method === 'GET') {
       const viewer = await resolveViewer(request, db, BackendError);
@@ -538,6 +546,21 @@ export function application(deps: Deps) {
     if (restoreMatch && request.method === 'POST') {
       const viewer = await resolveViewer(request, db, BackendError);
       return projectRestoreView(db, viewer, decodeURIComponent(restoreMatch[1]!), BackendError);
+    }
+
+    // 论文材料：登记+回填 / 清单 / 删除（HIGH_LEVEL_DESIGN_PAPER_MATERIAL.md §3）。
+    const materialMatch = path.match(/^\/projects\/([^/]+)\/materials$/);
+    if (materialMatch && request.method === 'POST') {
+      const viewer = await resolveViewer(request, db, BackendError);
+      const body = await request.json().catch(() => {
+        throw new BackendError('invalid_input', 400);
+      });
+      return materialCreateView(db, viewer, decodeURIComponent(materialMatch[1]!), body as Record<string, unknown>, BackendError);
+    }
+    const materialDeleteMatch = path.match(/^\/materials\/([^/]+)$/);
+    if (materialDeleteMatch && request.method === 'DELETE') {
+      const viewer = await resolveViewer(request, db, BackendError);
+      return materialDeleteView(db, viewer, decodeURIComponent(materialDeleteMatch[1]!), BackendError);
     }
 
     const projectMatch = path.match(/^\/projects\/([^/]+)$/);

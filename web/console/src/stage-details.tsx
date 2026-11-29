@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { requestJson } from './api';
 import { ExpandableText } from './expandable-text';
+import { MaterialForm } from './materials';
 import type { StageProgress, StageTask, StageTasksView, TaskDetailValue } from './types';
 
 export const TASK_LABEL: Record<string, string> = {
@@ -81,7 +83,23 @@ function TaskFields({ fields, empty }: { fields: StageTask['input']; empty: stri
   );
 }
 
-export function StageTaskList({ tasks }: { tasks: StageTask[] }) {
+const NEED_LABEL: Record<string, string> = {
+  paper_text: '论文正文',
+  paper_abstract: '论文摘要',
+};
+
+export function StageTaskList({
+  tasks,
+  projectId,
+  externalRunId,
+  onSupplied,
+}: {
+  tasks: StageTask[];
+  projectId?: string;
+  externalRunId?: string;
+  onSupplied?: () => void | Promise<void>;
+}) {
+  const [supplying, setSupplying] = useState<string | null>(null);
   if (tasks.length === 0)
     return <p className="muted">此阶段尚无任务记录；部分阶段仅检查进入条件，不创建独立任务。</p>;
   return (
@@ -93,6 +111,43 @@ export function StageTaskList({ tasks }: { tasks: StageTask[] }) {
             {TASK_STATUS[task.status] ?? task.status} · 已尝试 {task.attempt} 次
             {task.max_attempts !== null ? `，最多 ${task.max_attempts} 次` : ''}
           </p>
+          {task.input_checklist && task.input_checklist.some((item) => !item.have) ? (
+            <div>
+              <h4>材料缺口</h4>
+              <ul>
+                {task.input_checklist.map((item) => (
+                  <li key={item.need}>
+                    {NEED_LABEL[item.need] ?? item.need}：{item.have ? '已提供' : '缺失'}
+                    {item.action === 'provide' && projectId ? (
+                      <>
+                        {' '}
+                        <button
+                          className="btn-secondary"
+                          onClick={() =>
+                            setSupplying(
+                              supplying === task.external_task_id ? null : task.external_task_id,
+                            )
+                          }
+                        >
+                          {supplying === task.external_task_id ? '收起表单' : '去提供'}
+                        </button>
+                      </>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+              {supplying === task.external_task_id && projectId ? (
+                <MaterialForm
+                  projectId={projectId}
+                  runExternalId={externalRunId}
+                  onSupplied={async () => {
+                    setSupplying(null);
+                    await onSupplied?.();
+                  }}
+                />
+              ) : null}
+            </div>
+          ) : null}
           <details>
             <summary>任务记录与时间</summary>
             <p className="mono">{task.external_task_id}</p>
@@ -178,7 +233,12 @@ export function StageDetails({
           {query.data.truncated ? (
             <p className="muted">仅展示此阶段最新 100 条任务，记录可能不完整。</p>
           ) : null}
-          <StageTaskList tasks={query.data.tasks} />
+          <StageTaskList
+            tasks={query.data.tasks}
+            projectId={projectId}
+            externalRunId={externalRunId}
+            onSupplied={() => void query.refetch()}
+          />
         </>
       )}
     </section>

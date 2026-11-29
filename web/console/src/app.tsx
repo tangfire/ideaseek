@@ -33,6 +33,7 @@ import { AuthGate, AuthPanel, GuestBanner, logout, useMe } from './auth';
 import { StageDetails } from './stage-details';
 import { ExperimentEvidence } from './experiment-evidence';
 import { Resources } from './resources';
+import { MaterialForm } from './materials';
 import { ExpandableText } from './expandable-text';
 import { ProjectTabs } from './project-tabs';
 import {
@@ -238,7 +239,16 @@ export function Chips({ run }: { run: RunSummary }) {
  * 与科学失败（FAILED/FAILED_RECOVERABLE）视觉分离（F2.4）：阻塞是"还在等"，
  * 失败是"已经停了"。两者的用户动作完全不同。
  */
-function BlockReasonCard({ run }: { run: RunSummary }) {
+function BlockReasonCard({
+  run,
+  projectId,
+  onSupplied,
+}: {
+  run: RunSummary;
+  projectId: string;
+  onSupplied?: () => void | Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
   if (!run.block_reason && !run.block_detail) return null;
   const detail = run.block_detail;
   const kind = detail?.kind ?? run.status ?? 'BLOCKED';
@@ -261,6 +271,16 @@ function BlockReasonCard({ run }: { run: RunSummary }) {
           下一步：<code className="mono">{next}</code>
         </p>
       ) : null}
+      {detail?.can_supply ? (
+        <>
+          <button className="btn-primary" style={{ marginTop: 8 }} onClick={() => setOpen(!open)}>
+            {open ? '收起材料表单' : '补充论文'}
+          </button>
+          {open ? (
+            <MaterialForm projectId={projectId} runExternalId={run.external_run_id} onSupplied={onSupplied} />
+          ) : null}
+        </>
+      ) : null}
     </div>
   );
 }
@@ -274,7 +294,7 @@ function deriveNextFromReason(kind: string, blockReason: string | null | undefin
     case 'NETWORK_BLOCKED':
       return '检查网络连接后继续运行';
     case 'USER_INPUT_REQUIRED':
-      return '在审批信箱中回应提示';
+      return '补充论文正文或摘要后继续运行';
     case 'PROTOCOL_REVIEW':
       return '在审批信箱中确认协议';
     default:
@@ -1462,7 +1482,19 @@ function Project({ id }: { id: string }) {
             {latest ? (
               <>
                 <Chips run={latest} />
-                <BlockReasonCard run={latest} />
+                <BlockReasonCard
+                  run={latest}
+                  projectId={id}
+                  onSupplied={async () => {
+                    // 登记成功即推进一步，把阻断解除落到运行面上；失败不覆盖登记结果，
+                    // 用户仍可用上方「继续运行」重试。
+                    await mutateJson(`/functions/v1/app/app/step`, {
+                      method: 'POST',
+                      body: JSON.stringify({ project_id: id, external_run_id: latest.external_run_id }),
+                    }).catch(() => undefined);
+                    await refetch();
+                  }}
+                />
               </>
             ) : (
               <p className="muted">云端还没有这个项目的运行。</p>

@@ -25,6 +25,9 @@ export interface RunSummary {
     kind: string;
     message: string;
     next?: string;
+    /** 只有可写（Owner）才为真：只读读者的阻断卡不挂"去补充"动作。 */
+    can_supply?: boolean;
+    material_kinds?: string[];
   } | null;
 }
 
@@ -47,6 +50,8 @@ export interface StageTask {
   started_at: string | null;
   ended_at: string | null;
   simulated: boolean;
+  /** 缺口清单：由 task kind 与 payload 推导；正文/摘要任一存在即满足。 */
+  input_checklist?: Array<{ need: string; have: boolean; action: string | null }>;
   input: Array<{ label: string; value: TaskDetailValue; truncated: boolean }>;
   output: Array<{ label: string; value: TaskDetailValue; truncated: boolean }>;
 }

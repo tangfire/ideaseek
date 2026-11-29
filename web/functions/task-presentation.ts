@@ -113,6 +113,23 @@ function displayFields(record: Record<string, unknown> | null, fields: Fields) {
   return result;
 }
 
+/**
+ * 缺口清单（HIGH_LEVEL_DESIGN_PAPER_MATERIAL.md §3.6）：由 task kind 与 payload 现值
+ * 推导，纯读。正文与摘要二选一即可满足——任一存在就不再给"去提供"动作，
+ * 免得前端在已有正文时还催摘要。
+ */
+function inputChecklist(task: CloudTask, satisfied: boolean) {
+  if (task.kind !== 'analyze_paper') return null;
+  const has = (key: string) => {
+    const value = task.payload?.[key];
+    return typeof value === 'string' && value.trim().length > 0;
+  };
+  return [
+    { need: 'paper_text', have: has('paper_text'), action: satisfied ? null : 'provide' },
+    { need: 'paper_abstract', have: has('abstract'), action: satisfied ? null : 'provide' },
+  ];
+}
+
 export function presentTask(task: CloudTask) {
   const simulated = task.result?.status === 'simulated';
   const paperVerified = ['paper_text', 'abstract'].some((key) => {
@@ -120,6 +137,7 @@ export function presentTask(task: CloudTask) {
     return typeof value === 'string' && value.trim().length > 0;
   });
   const unverified = task.kind === 'analyze_paper' && task.status === 'succeeded' && !paperVerified;
+  const checklist = inputChecklist(task, paperVerified);
   return {
     external_task_id: task.external_task_id,
     kind: task.kind,
@@ -134,6 +152,7 @@ export function presentTask(task: CloudTask) {
     started_at: task.started_at,
     ended_at: task.ended_at,
     simulated,
+    ...(checklist ? { input_checklist: checklist } : {}),
     input: displayFields(task.payload, INPUT),
     output: simulated || unverified ? [] : displayFields(task.result, OUTPUT),
   };

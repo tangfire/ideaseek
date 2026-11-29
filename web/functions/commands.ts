@@ -526,8 +526,8 @@ async function ownedProject(db: Db, viewer: Viewer, externalId: string, BackendE
   return project;
 }
 
-/** 改动/归档/恢复都留痕：台账那行就是 cloud_command 本身，直接标 succeeded。 */
-async function auditWrite(
+/** 改动/归档/恢复都留痕：台账那行就是 cloud_command 本身，直接标 succeeded。材料登记/删除 复用同一条路径。 */
+export async function auditWrite(
   db: Db,
   ownerId: string,
   projectId: string,

@@ -433,6 +433,10 @@ export async function projectView(
       verdict: null,
     }));
 
+  // 反向通道的写权限只认 Owner（commands.ts 第 2 条）。前端要按这个决定按钮是
+  // 禁用还是消失，所以读数必须来自 Function，不能让前端用别的字段猜。
+  const writable = viewer.ownerId !== null && viewer.ownerId === project.owner_id;
+
   // L2 的输出是**逐字段构造**的，不是"少选了列"：以后有人给 full 分支加字段，
   // 不会顺手漏进公开投影里。
   const shaped =
@@ -445,6 +449,9 @@ export async function projectView(
               kind: 'USER_INPUT_REQUIRED',
               message: '请先提供论文正文或摘要，再进行论文分析。',
               next: '补充论文材料后继续运行。',
+              // 只有能写的人拿得到"去补充"动作；只读读者的阻断卡只说明原因。
+              can_supply: writable,
+              material_kinds: ['paper_text', 'paper_abstract'],
             },
           } : {}),
         }))
@@ -468,9 +475,7 @@ export async function projectView(
     generated_at: new Date().toISOString(),
     visibility: project.visibility,
     projection_level: level,
-    // 反向通道的写权限只认 Owner（commands.ts 第 2 条）。前端要按这个决定按钮是
-    // 禁用还是消失，所以读数必须来自 Function，不能让前端用别的字段猜。
-    writable: viewer.ownerId !== null && viewer.ownerId === project.owner_id,
+    writable,
     ...(level === 'full' ? {} : { redacted_fields: L2_REDACTED }),
     project: {
       external_id: project.external_id,
