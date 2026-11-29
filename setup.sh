@@ -232,20 +232,43 @@ if pnpm_ok; then
   info "pnpm $(pnpm --version)"
 else
   warn "pnpm not found or broken — installing..."
-  # npm ≥11.17 默认拦截 install scripts（allowScripts 警告），pnpm 的
-  # postinstall 需显式放行；旧 npm 不认识该 flag → 降级重试一次。
-  # fetch-timeout/retries 是硬上限：DSW 实例网络抖动时 npm 默认能等
-  # 十几分钟像死机——这里必须有界失败并给出可操作的下一步。
-  npm install -g --allow-scripts=pnpm pnpm --registry="$IDEASEEK_NPM_REGISTRY" \
-    --fetch-timeout=60000 --fetch-retries=2 ||
-    npm install -g pnpm --registry="$IDEASEEK_NPM_REGISTRY" \
-      --fetch-timeout=60000 --fetch-retries=2
+  # 每一步都先验健康再决定是否继续：半残的已装包会让 npm no-op"成功"，
+  # 链式 || 会短路掉后面的救济路径（实测踩过）。
+  # --fetch-* 限单次请求空闲，timeout 限总墙钟——DSW 网络抖动时 npm 默认
+  # 能等十几分钟像死机。
+  npm_install_pnpm() {
+    local allow="$1" registry="$2"
+    local args=(install -g --force pnpm --registry="$registry" --fetch-timeout=60000 --fetch-retries=2)
+    if [ -n "$allow" ]; then
+      args=(install -g --force "$allow" pnpm --registry="$registry" --fetch-timeout=60000 --fetch-retries=2)
+    fi
+    if command -v timeout >/dev/null 2>&1; then
+      timeout 300 npm "${args[@]}"
+    else
+      npm "${args[@]}"
+    fi
+  }
+  # 三级回退：镜像 → 官方源 → 独立安装器（完全绕开 npm registry）。
+  # allow-scripts 每级必带：新 npm 默认拦 pnpm 的 postinstall，漏掉就装成
+  # "文件在但跑不起来"的半残（实测：EIDLETIMEOUT 后的无 flag 重试踩过）。
+  # 第三级只在持久前缀机器上跑，pnpm 落 tools-bin——通用 PATH 钩子每会话
+  # 挂载，重启不丢。
+  pnpm_ok || npm_install_pnpm "--allow-scripts=pnpm" "$IDEASEEK_NPM_REGISTRY" || true
+  pnpm_ok || npm_install_pnpm "--allow-scripts=pnpm" "https://registry.npmjs.org" || true
+  pnpm_ok || npm_install_pnpm "" "https://registry.npmjs.org" || true
+  if ! pnpm_ok && [ -n "$PERSISTENT_TOOLS_DIR" ] && command -v curl >/dev/null 2>&1; then
+    warn "npm registries unreachable — standalone installer → $PERSISTENT_TOOLS_DIR/bin"
+    curl -fsSL --max-time 180 https://get.pnpm.io/install.sh |
+      env PNPM_HOME="$PERSISTENT_TOOLS_DIR/bin" SHELL=bash bash - || true
+    export PATH="$PERSISTENT_TOOLS_DIR/bin:$PATH"
+  fi
   hash -r
   if pnpm_ok; then
     info "pnpm $(pnpm --version)"
   else
-    fail "pnpm installed but not usable (npm prefix: $(npm prefix -g))"
-    echo "  Check network to $IDEASEEK_NPM_REGISTRY, then rerun: bash setup.sh"
+    fail "pnpm bootstrap failed (registry: $IDEASEEK_NPM_REGISTRY)"
+    echo "  Manual: curl -fsSL https://get.pnpm.io/install.sh | env PNPM_HOME=\"\$HOME/.local/bin\" SHELL=bash bash -"
+    echo "  Then rerun: bash setup.sh"
     exit 1
   fi
 fi
