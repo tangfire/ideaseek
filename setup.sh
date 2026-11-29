@@ -218,19 +218,34 @@ fi
 
 # pnpm
 phase "pnpm"
-if command -v pnpm >/dev/null 2>&1; then
+pnpm_ok() {
+  command -v pnpm >/dev/null 2>&1 || return 1
+  # 有界探测：半坏的 pnpm（装到一半被实例重启打断）会在 --version 上
+  # 挂死——把它当缺失处理走重装，而不是让整个 setup 卡住。
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 15 pnpm --version >/dev/null 2>&1
+  else
+    pnpm --version >/dev/null 2>&1
+  fi
+}
+if pnpm_ok; then
   info "pnpm $(pnpm --version)"
 else
-  warn "pnpm not found — installing..."
+  warn "pnpm not found or broken — installing..."
   # npm ≥11.17 默认拦截 install scripts（allowScripts 警告），pnpm 的
   # postinstall 需显式放行；旧 npm 不认识该 flag → 降级重试一次。
-  npm install -g --allow-scripts=pnpm pnpm --registry="$IDEASEEK_NPM_REGISTRY" ||
-    npm install -g pnpm --registry="$IDEASEEK_NPM_REGISTRY"
+  # fetch-timeout/retries 是硬上限：DSW 实例网络抖动时 npm 默认能等
+  # 十几分钟像死机——这里必须有界失败并给出可操作的下一步。
+  npm install -g --allow-scripts=pnpm pnpm --registry="$IDEASEEK_NPM_REGISTRY" \
+    --fetch-timeout=60000 --fetch-retries=2 ||
+    npm install -g pnpm --registry="$IDEASEEK_NPM_REGISTRY" \
+      --fetch-timeout=60000 --fetch-retries=2
   hash -r
-  if command -v pnpm >/dev/null 2>&1; then
+  if pnpm_ok; then
     info "pnpm $(pnpm --version)"
   else
-    fail "pnpm installed but not on PATH (npm prefix: $(npm prefix -g))"
+    fail "pnpm installed but not usable (npm prefix: $(npm prefix -g))"
+    echo "  Check network to $IDEASEEK_NPM_REGISTRY, then rerun: bash setup.sh"
     exit 1
   fi
 fi
