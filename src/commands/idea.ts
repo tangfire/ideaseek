@@ -40,7 +40,7 @@ import {
 import { redactSecrets } from '../core/redact.js';
 import { findProjectRoot } from '../config/paths.js';
 import type { ComparativeVerdict } from '../idea/analysis-agent.js';
-import { action, buildHarness, jsonLine } from './shared.js';
+import { action, buildHarness, jsonLine, resolveHarnessKind } from './shared.js';
 
 async function openRoot(): Promise<string> {
   const root = await findProjectRoot(process.cwd());
@@ -1374,7 +1374,11 @@ export function registerIdeaCommand(program: Command): void {
           const { ProjectRuntime } = await import('../workflow/runtime.js');
           const runtime = await ProjectRuntime.open({
             cwd: root,
-            harness: buildHarness(opts.harness),
+            // resolveHarnessKind (not buildHarness's raw `?? 'fake'`): the
+            // help text promises "dsh when a key is configured, else fake" —
+            // the raw default silently downgraded implicit runs to fake,
+            // exactly the downgrade extract/full already fixed.
+            harness: buildHarness(resolveHarnessKind(opts.harness)),
           });
           await runtime.harness?.initialize();
           try {
@@ -1480,7 +1484,11 @@ export function registerIdeaCommand(program: Command): void {
           const { ProjectRuntime } = await import('../workflow/runtime.js');
           const runtime = await ProjectRuntime.open({
             cwd: root,
-            harness: buildHarness(opts.harness),
+            // resolveHarnessKind (not buildHarness's raw `?? 'fake'`): the
+            // help text promises "dsh when a key is configured, else fake" —
+            // the raw default silently downgraded implicit runs to fake,
+            // exactly the downgrade extract/full already fixed.
+            harness: buildHarness(resolveHarnessKind(opts.harness)),
           });
           await runtime.harness?.initialize();
           try {

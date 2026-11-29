@@ -127,7 +127,14 @@ describe('ideaseek idea review (ARIS auto-review-loop backend)', () => {
     const check = await runCli(project, ['idea', 'check', ideaId, '--json']);
     expect(check.code, check.stdout + check.stderr).toBe(0);
     if (withExperiment) {
-      const experiment = await runCli(project, ['idea', 'experiment', ideaId, '--json', '--waive-novelty', 'fixture']);
+      const experiment = await runCli(project, [
+        'idea',
+        'experiment',
+        ideaId,
+        '--json',
+        '--waive-novelty',
+        'fixture',
+      ]);
       expect(experiment.code, experiment.stdout + experiment.stderr).toBe(0);
     }
     return project;
@@ -163,6 +170,24 @@ describe('ideaseek idea review (ARIS auto-review-loop backend)', () => {
 
     const events = await runCli(project, ['events', '--json']);
     expect(events.stdout).toContain('idea-review idea');
+  }, 180_000);
+
+  it('implicit harness goes through the shared resolver (advertised default)', async () => {
+    // `idea review` used to call buildHarness(opts.harness) directly, so the
+    // documented "dsh when a key is configured, else fake" default silently
+    // became fake everywhere (the acceptance box hit exactly this). The
+    // shared resolver consults IDEASEEK_ASK_HARNESS; the raw default ignored
+    // it. A bogus hook value must therefore surface as an unknown-kind error
+    // — proving the wiring without needing a keyless machine (the package
+    // root .env always fills a key on a dev box, so the loud-fake path is
+    // only reachable on machines without it; resolveHarnessKind itself is
+    // unit-covered in extract-harness.test.ts).
+    const project = await setupCheckedIdea();
+    const hooked = await runCli(project, ['idea', 'review', ideaId, '--json'], {
+      IDEASEEK_ASK_HARNESS: 'bogus-harness-kind',
+    });
+    expect(hooked.code, hooked.stdout + hooked.stderr).not.toBe(0);
+    expect(hooked.stderr).toContain('unknown harness kind');
   }, 180_000);
 
   it('--force appends a NEW independent version (append-only history)', async () => {
@@ -209,7 +234,13 @@ describe('ideaseek idea review (ARIS auto-review-loop backend)', () => {
     expect(failing.code, failing.stdout + failing.stderr).toBe(0);
     expect((JSON.parse(failing.stdout) as ReviewPayload).passing).toBe(false);
 
-    const blocked = await runCli(project, ['idea', 'experiment', ideaId, '--waive-novelty', 'fixture']);
+    const blocked = await runCli(project, [
+      'idea',
+      'experiment',
+      ideaId,
+      '--waive-novelty',
+      'fixture',
+    ]);
     expect(blocked.code, blocked.stderr).toBe(2);
     expect(blocked.stderr).toContain('independent review v1 is failing');
     expect(blocked.stderr).toContain('--waive-review');
@@ -217,7 +248,8 @@ describe('ideaseek idea review (ARIS auto-review-loop backend)', () => {
     const waived = await runCli(project, [
       'idea',
       'experiment',
-      '--waive-novelty', 'fixture',
+      '--waive-novelty',
+      'fixture',
       ideaId,
       '--waive-review',
       'weakness tracked for the quick scale',
