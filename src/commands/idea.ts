@@ -1155,7 +1155,13 @@ export function registerIdeaCommand(program: Command): void {
             ];
             const byKey = new Map<string, NoveltyCandidate>();
             for (const query of queries) {
-              const hits = await runtime.db.searchPapers(query, { limit: 8 });
+              let hits = await runtime.db.searchPapers(query, { limit: 8 });
+              if (hits.length === 0) {
+                // Whole-sentence AND over a long hypothesis matches nothing;
+                // widen to OR so the model still gets the real closest papers
+                // instead of an "index is empty" instruction it cannot follow.
+                hits = await runtime.db.searchPapers(query, { limit: 8, match: 'any' });
+              }
               for (const hit of hits) {
                 const existing = byKey.get(hit.paperKey);
                 if (!existing || hit.snippet.length > existing.snippet.length) {

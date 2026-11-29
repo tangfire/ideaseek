@@ -480,14 +480,16 @@ function boolParam(value: boolean): number {
 
 /**
  * Quotes each whitespace-separated term so arbitrary user input is a valid
- * FTS5 MATCH expression (AND semantics, no operators injection).
+ * FTS5 MATCH expression (AND semantics by default, no operators injection).
+ * `joiner: ' OR '` widens a natural-language sentence query that would
+ * otherwise match nothing under implicit AND.
  */
-export function sanitizeFtsQuery(query: string): string {
+export function sanitizeFtsQuery(query: string, joiner: ' ' | ' OR ' = ' '): string {
   const terms = query
     .split(/\s+/)
     .map((term) => term.replace(/"/g, '""').trim())
     .filter(Boolean);
-  return terms.map((term) => `"${term}"`).join(' ');
+  return terms.map((term) => `"${term}"`).join(joiner);
 }
 
 export function relPathForHash(hash: string): string {
@@ -1287,9 +1289,12 @@ export class SqliteWorkflowDb implements WorkflowDb {
     );
   }
 
-  searchPapers(query: string, opts: { limit?: number } = {}): Promise<PaperSearchHit[]> {
+  searchPapers(
+    query: string,
+    opts: { limit?: number; match?: 'all' | 'any' } = {},
+  ): Promise<PaperSearchHit[]> {
     const limit = Math.min(Math.max(opts.limit ?? 20, 1), 100);
-    const match = sanitizeFtsQuery(query);
+    const match = sanitizeFtsQuery(query, opts.match === 'any' ? ' OR ' : ' ');
     if (!match) return Promise.resolve([]);
     const rows = this.db
       .prepare(

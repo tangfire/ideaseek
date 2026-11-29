@@ -239,7 +239,7 @@ export interface WorkflowDb {
   replacePaperIndex(entry: PaperIndexEntry): Promise<void>;
   reindexPaper(entry: PaperIndexEntry): Promise<{ inserted: number }>;
   removePaperIndex(paperKey: string): Promise<boolean>;
-  searchPapers(query: string, opts?: { limit?: number }): Promise<PaperSearchHit[]>;
+  searchPapers(query: string, opts?: { limit?: number; match?: 'all' | 'any' }): Promise<PaperSearchHit[]>;
   listIndexedPapers(): Promise<PaperIndexMeta[]>;
   /** Deterministic official-code discovery: repo urls found in indexed papers. */
   findRepoUrlMentions(): Promise<RepoUrlMention[]>;

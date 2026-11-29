@@ -114,6 +114,14 @@ describe('paper index refresh + search', () => {
     expect(both).toHaveLength(1);
     const none = await runtime.db.searchPapers('transformer locality');
     expect(none).toHaveLength(0);
+
+    // match:'any' widens a natural-language sentence that AND matches nothing
+    // (the novelty candidate collector's fallback — a full hypothesis sentence
+    // must still surface the closest indexed papers instead of an empty list).
+    expect(await runtime.db.searchPapers('transformer locality', { match: 'any' })).toHaveLength(
+      2,
+    );
+    expect(sanitizeFtsQuery('a b', ' OR ')).toBe('"a" OR "b"');
   });
 
   it('is incremental: unchanged papers are skipped on refresh', async () => {
