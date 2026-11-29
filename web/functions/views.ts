@@ -234,6 +234,8 @@ interface EventRow {
   summary: string;
   truncated: boolean;
   level: string;
+  /** 事件归属的对象（如实验名）：产出卡按它挂"执行详情"时间线。 */
+  object_id?: string | null;
 }
 
 function gapBefore(ordered: { seq: number }[]): number[] {
@@ -366,7 +368,7 @@ export async function projectView(
       ? rows<EventRow>(
           await db
             .from<EventRow>('cloud_run_event')
-            .select('seq,ts,phase_tag,type,summary,truncated,level')
+            .select('seq,ts,phase_tag,type,summary,truncated,level,object_id')
             .eq('run_id', await runId(db, project.id, latest.external_run_id, BackendError))
             .order('seq', { ascending: false })
             .limit(80),
@@ -378,6 +380,20 @@ export async function projectView(
     level === 'full'
       ? rows<{ id: string }>(
           await db.from<{ id: string }>('cloud_sync_batch').select('id').eq('project_id', project.id).eq('status', 'accepted').limit(500),
+          BackendError,
+        )
+      : [];
+
+  // 实验的执行细节（真实记录，模拟执行也有）：任务尝试/起止/失败原因 + 归属事件。
+  const experimentTasks =
+    level === 'full' && latest
+      ? rows<CloudTask>(
+          await db
+            .from<CloudTask>('cloud_task')
+            .select('external_task_id,status,attempt,max_attempts,started_at,ended_at,error_summary,payload')
+            .eq('run_id', await runId(db, project.id, latest.external_run_id, BackendError))
+            .eq('kind', 'run_experiment')
+            .limit(50),
           BackendError,
         )
       : [];
@@ -424,14 +440,38 @@ export async function projectView(
 
   const experiments = researchNodes
     .filter((n) => n.kind === 'experiment')
-    .map((n) => ({
-      external_spec_id: n.node_id,
-      title: n.title,
-      idea_id: typeof n.detail?.idea_id === 'string' && n.detail.idea_id.trim() ? n.detail.idea_id : null,
-      scale: n.detail?.scale ?? null,
-      ...experimentEvidence(n.detail, latest!.external_run_id, n.status),
-      verdict: null,
-    }));
+    .map((n) => {
+      // 节点名 = `experiment-<实验名>`（task-executors 拼的）；老节点可能没有前缀。
+      const name = n.node_id.startsWith('experiment-') ? n.node_id.slice('experiment-'.length) : n.node_id;
+      const task = experimentTasks.find((candidate) => {
+        const payload = (candidate.payload ?? {}) as Record<string, unknown>;
+        return payload.experiment_name === name || candidate.external_task_id === name;
+      });
+      const executionEvents = eventRows
+        .filter((event) => event.object_id === name)
+        .slice(-10)
+        .map((event) => ({ ts: event.ts, type: event.type, summary: event.summary, level: event.level }));
+      return {
+        external_spec_id: n.node_id,
+        title: n.title,
+        idea_id: typeof n.detail?.idea_id === 'string' && n.detail.idea_id.trim() ? n.detail.idea_id : null,
+        scale: n.detail?.scale ?? null,
+        ...experimentEvidence(n.detail, latest!.external_run_id, n.status),
+        verdict: null,
+        execution: task
+          ? {
+              external_task_id: task.external_task_id,
+              status: task.status,
+              attempt: task.attempt,
+              max_attempts: task.max_attempts,
+              started_at: task.started_at,
+              ended_at: task.ended_at,
+              error_summary: task.error_summary,
+            }
+          : null,
+        events: executionEvents,
+      };
+    });
 
   // 反向通道的写权限只认 Owner（commands.ts 第 2 条）。前端要按这个决定按钮是
   // 禁用还是消失，所以读数必须来自 Function，不能让前端用别的字段猜。

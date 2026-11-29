@@ -1796,6 +1796,15 @@ function ClaimList({ claims }: { claims: ClaimRow[] }) {
  * F10.4: 协议详情——锁定的 ExperimentalProtocol 与规则来源。
  * F10.5: 失败分类——failure-diagnosis 的层级与证据摘录。
  */
+function executionDuration(startedAt: string | null, endedAt: string | null): string {
+  if (!startedAt || !endedAt) return '未记录';
+  const ms = Date.parse(endedAt) - Date.parse(startedAt);
+  if (!Number.isFinite(ms) || ms < 0) return '未记录';
+  if (ms < 1000) return `${ms} 毫秒`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} 秒`;
+  return `${Math.floor(ms / 60_000)} 分 ${Math.round((ms % 60_000) / 1000)} 秒`;
+}
+
 export function ExperimentResults({ experiments, ideas, onNavigate }: {
   experiments: ExperimentResult[]; ideas?: IdeaSummary[]; onNavigate?: OutputNavigation;
 }) {
@@ -1841,6 +1850,78 @@ export function ExperimentResults({ experiments, ideas, onNavigate }: {
                 {labelOf(exp.status)}
               </span>
             </div>
+            {/* 执行细节：任务尝试、起止耗时与归属事件——模拟执行也有真实过程记录 */}
+            {exp.execution || (exp.events && exp.events.length > 0) ? (
+              <details className="experiment-source" style={{ marginTop: 4 }}>
+                <summary>执行详情</summary>
+                {exp.execution ? (
+                  <dl>
+                    <div>
+                      <dt>任务</dt>
+                      <dd className="mono">{exp.execution.external_task_id}</dd>
+                    </div>
+                    <div>
+                      <dt>执行状态</dt>
+                      <dd>
+                        {labelOf(exp.execution.status)}（{exp.execution.status}）
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>尝试</dt>
+                      <dd>
+                        第 {exp.execution.attempt} 次
+                        {exp.execution.max_attempts !== null ? ` / 上限 ${exp.execution.max_attempts}` : ''}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>开始时间</dt>
+                      <dd>
+                        {exp.execution.started_at
+                          ? new Date(exp.execution.started_at).toLocaleString()
+                          : '未记录'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>结束时间</dt>
+                      <dd>
+                        {exp.execution.ended_at
+                          ? new Date(exp.execution.ended_at).toLocaleString()
+                          : '未记录'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>耗时</dt>
+                      <dd>{executionDuration(exp.execution.started_at, exp.execution.ended_at)}</dd>
+                    </div>
+                    {exp.execution.error_summary ? (
+                      <div>
+                        <dt>失败原因</dt>
+                        <dd>{exp.execution.error_summary}</dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                ) : (
+                  <p className="muted">没有找到这条实验的执行任务记录。</p>
+                )}
+                {exp.events && exp.events.length > 0 ? (
+                  <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+                    {exp.events.map((event, index) => (
+                      <li key={`${event.ts}-${index}`} style={{ fontSize: 14, marginBottom: 4 }}>
+                        <span className="mono muted" style={{ whiteSpace: 'nowrap' }}>
+                          {new Date(event.ts).toLocaleString()}
+                        </span>{' '}
+                        {event.summary}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {exp.status === 'simulated' ? (
+                  <p className="muted" style={{ fontSize: 14, margin: '8px 0 0' }}>
+                    当前为模拟执行：未运行真实代码，这里只记录任务过程；代码、日志与实测指标在真实执行接入后出现。
+                  </p>
+                ) : null}
+              </details>
+            ) : null}
             {/* F10.1: 指标表 */}
             {exp.status === 'simulated' ? (
               <p className="muted">此步骤仅演示流程，尚未执行实验，不提供科研指标或有效性结论。</p>

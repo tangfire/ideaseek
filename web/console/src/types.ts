@@ -220,6 +220,18 @@ export interface ExperimentResult {
   status: string;
   metrics?: Record<string, number> | null;
   verdict?: string | null;
+  /** 执行记录：来自 run_experiment 任务行，模拟执行也有真实的时间与尝试数。 */
+  execution?: {
+    external_task_id: string;
+    status: string;
+    attempt: number;
+    max_attempts: number | null;
+    started_at: string | null;
+    ended_at: string | null;
+    error_summary: string | null;
+  } | null;
+  /** 归属这条实验的运行事件（object_id 匹配，最多最近 10 条）。 */
+  events?: Array<{ ts: string; type: string; summary: string; level: string }>;
   metric_rows?: Array<{
     name: string;
     value: number;
