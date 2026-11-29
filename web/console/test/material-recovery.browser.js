@@ -57,6 +57,9 @@ async (page) => {
       body = { ok: true, external_material_id: 'mat-s1', backfilled_tasks: 1 };
     } else if (url.pathname.endsWith('/app/step')) {
       stepPosts.push(route.request().postDataJSON());
+      // 给"已补充"提示留出可见窗口：真实网络有往返延迟，拦截 Fulfill 太快会让
+      // 提示在 waitFor 轮询到之前就被自动推进的重渲染卸载（时序竞态）。
+      await new Promise((resolve) => setTimeout(resolve, 300));
       body = { ok: true, action: 'claimed', message: '材料已回填，分析任务继续。' };
     } else throw new Error(`S1 旅程不应触发其他请求：${method} ${url.pathname}`);
     await route.fulfill({ json: body });

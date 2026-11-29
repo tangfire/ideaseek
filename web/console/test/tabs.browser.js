@@ -67,6 +67,7 @@ async (page) => {
     else if (path.endsWith('/views/egress')) body = { ok: true, runs: [] };
     else if (path.endsWith('/views/health')) body = { ok: true, health: null };
     else if (path.endsWith('/views/tokens')) body = { ok: true, tokens: [] };
+    else if (path.endsWith('/views/llm-config')) body = { ok: true, configured: false, provider: null, base_url: null, model: null, validated_at: null };
     else if (path.endsWith('/views/access')) body = { ok: true, grants: [], shares: [] };
     else if (path.endsWith('/app/step') && req.method() === 'POST') {
       steps++;

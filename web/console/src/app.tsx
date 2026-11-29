@@ -34,6 +34,7 @@ import { StageDetails } from './stage-details';
 import { ExperimentEvidence } from './experiment-evidence';
 import { Resources } from './resources';
 import { MaterialForm } from './materials';
+import { LlmConfigForm, LlmConfigSection } from './llm-config';
 import { ExpandableText } from './expandable-text';
 import { ProjectTabs } from './project-tabs';
 import {
@@ -243,12 +244,15 @@ function BlockReasonCard({
   run,
   projectId,
   onSupplied,
+  onConfigured,
 }: {
   run: RunSummary;
   projectId: string;
   onSupplied?: () => void | Promise<void>;
+  onConfigured?: () => void | Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
+  const [configOpen, setConfigOpen] = useState(false);
   if (!run.block_reason && !run.block_detail) return null;
   const detail = run.block_detail;
   const kind = detail?.kind ?? run.status ?? 'BLOCKED';
@@ -278,6 +282,16 @@ function BlockReasonCard({
           </button>
           {open ? (
             <MaterialForm projectId={projectId} runExternalId={run.external_run_id} onSupplied={onSupplied} />
+          ) : null}
+        </>
+      ) : null}
+      {detail?.can_configure ? (
+        <>
+          <button className="btn-secondary" style={{ marginTop: 8 }} onClick={() => setConfigOpen(!configOpen)}>
+            {configOpen ? '收起配置' : '配置模型'}
+          </button>
+          {configOpen ? (
+            <LlmConfigForm onSaved={onConfigured} onCancel={() => setConfigOpen(false)} />
           ) : null}
         </>
       ) : null}
@@ -1494,6 +1508,15 @@ function Project({ id }: { id: string }) {
                     }).catch(() => undefined);
                     await refetch();
                   }}
+                  onConfigured={async () => {
+                    // 凭据校验通过即推进一步：恢复门放行、阻断卡随 refetch 消失，
+                    // 用户自然回到概览入口；步进失败不影响已保存的配置。
+                    await mutateJson(`/functions/v1/app/app/step`, {
+                      method: 'POST',
+                      body: JSON.stringify({ project_id: id, external_run_id: latest.external_run_id }),
+                    }).catch(() => undefined);
+                    await refetch();
+                  }}
                 />
               </>
             ) : (
@@ -1551,7 +1574,12 @@ function Project({ id }: { id: string }) {
           </>
         ) : null}
 
-        {active === '设置' ? <SettingsPanel projectId={id} view={view} /> : null}
+        {active === '设置' ? (
+          <>
+            {view.writable ? <LlmConfigSection /> : null}
+            <SettingsPanel projectId={id} view={view} />
+          </>
+        ) : null}
         {active === '协作' ? <AccessPanel projectId={id} view={view} /> : null}
       </section>
     </>

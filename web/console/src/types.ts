@@ -28,6 +28,8 @@ export interface RunSummary {
     /** 只有可写（Owner）才为真：只读读者的阻断卡不挂"去补充"动作。 */
     can_supply?: boolean;
     material_kinds?: string[];
+    /** auth_required 时为真：Owner 可就地打开模型服务配置表单。 */
+    can_configure?: boolean;
   } | null;
 }
 
