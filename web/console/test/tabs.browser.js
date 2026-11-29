@@ -54,6 +54,9 @@ async (page) => {
         tasks_truncated: false,
         artifacts_truncated: false,
       };
+    else if (path.endsWith('/views/materials')) body = { ok: true, materials: [], truncated: false };
+    else if (path.endsWith('/views/files'))
+      body = { ok: true, capability: { max_file_bytes: 7340032, storage_backend: 'qoder_storage' }, files: [], truncated: false };
     else if (path.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
     else if (path.endsWith('/views/costs'))
       body = {

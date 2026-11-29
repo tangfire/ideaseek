@@ -30,6 +30,8 @@ async (page) => {
         started_at: null, ended_at: null, simulated: false,
         input: [{ label: '论文正文', value: `${'<script>纯文本</script>'.repeat(90)}已返回正文末尾`, truncated: true }],
         output: [{ label: '说明', value: [{ 备注: '一\n二\n三\n四-多行末尾' }], truncated: false }] }] };
+    else if (url.pathname.endsWith('/views/materials')) body = { ok: true, materials: [], truncated: false };
+    else if (url.pathname.endsWith('/views/files')) body = { ok: true, capability: { max_file_bytes: 7340032, storage_backend: 'qoder_storage' }, files: [], truncated: false };
     else throw new Error(`展开文本不应调用其他接口：${url.pathname}`);
     requests++;
     await route.fulfill({ json: body });

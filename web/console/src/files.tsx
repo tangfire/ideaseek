@@ -121,6 +121,7 @@ export function FileUpload({ projectId, onUploaded }: { projectId: string; onUpl
           <input
             ref={inputRef}
             type="file"
+            style={{ maxWidth: '100%' }}
             onChange={(event) => pick(event.target.files?.item(0) ?? null)}
           />
         </label>
@@ -153,7 +154,7 @@ export function FileUpload({ projectId, onUploaded }: { projectId: string; onUpl
 /** 文件行的下载：会话头在 fetch 里，临时 `<a download>` 只负责触发保存（§4.2）。 */
 async function downloadFile(path: string, externalId: string): Promise<void> {
   const { bytes, filename } = await fetchBinary(
-    `/files/${encodeURIComponent(path)}?${new URLSearchParams({ external_id: externalId })}`,
+    `${APP}/files/${encodeURIComponent(path)}?${new URLSearchParams({ external_id: externalId })}`,
   );
   const url = URL.createObjectURL(bytes);
   const anchor = document.createElement('a');
@@ -188,7 +189,7 @@ export function FileList({ projectId, writable = false }: { projectId: string; w
     setError(null);
     try {
       await mutateJson(
-        `/files/${encodeURIComponent(path)}?${new URLSearchParams({ external_id: projectId })}`,
+        `${APP}/files/${encodeURIComponent(path)}?${new URLSearchParams({ external_id: projectId })}`,
         { method: 'DELETE' },
       );
       await queryClient.invalidateQueries({ queryKey: ['files', projectId] });

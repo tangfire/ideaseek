@@ -29,6 +29,8 @@ async (page) => {
     else if (url.pathname.endsWith('/views/resources')) body = { ok: true, external_run_id: 'readable-run', tasks: [task], artifacts: [], tasks_truncated: false, artifacts_truncated: false };
     else if (url.pathname.endsWith('/views/index')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [], provisioning: [], audit: [] };
     else if (url.pathname.endsWith('/views/commands')) body = { ok: true, commands: [], provisioning: [], audit: [] };
+    else if (url.pathname.endsWith('/views/materials')) body = { ok: true, materials: [], truncated: false };
+    else if (url.pathname.endsWith('/views/files')) body = { ok: true, capability: { max_file_bytes: 7340032, storage_backend: 'qoder_storage' }, files: [], truncated: false };
     else throw new Error(`可读性检查不应触发其他请求：${url.pathname}`);
     check(route.request().method() === 'GET', '可读性检查意外执行了写操作');
     await route.fulfill({ json: body });
