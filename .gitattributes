@@ -6,3 +6,6 @@ aris-skills/** text eol=lf
 # Shell/mjs entrypoints must be LF or Linux exec fails (/bin/sh^M).
 *.sh text eol=lf
 *.mjs text eol=lf
+
+# PDFs are byte-exact (test fixtures break if autocrlf rewrites line endings)
+*.pdf -text
