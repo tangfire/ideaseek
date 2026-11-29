@@ -26,7 +26,9 @@ export type ReviewInputKind =
   | 'run-result'
   | 'handoff'
   | 'novelty'
-  | 'comparisons';
+  | 'comparisons'
+  | 'dataset-candidates'
+  | 'dataset-acquisitions';
 
 export interface ReviewInput {
   kind: ReviewInputKind;
@@ -65,6 +67,11 @@ const INPUT_KINDS_BY_REVIEW: Record<ReviewKind, readonly ReviewInputKind[]> = {
     // rubric asked for judgments the context could not support.
     'novelty',
     'comparisons',
+    // Dataset provenance: which datasets were discovered and which were
+    // actually acquired (source URL + hash). Without these the reviewer
+    // cannot tell a real benchmark from a toy/demo slice.
+    'dataset-candidates',
+    'dataset-acquisitions',
   ],
   'experiment-audit': ['ideacard', 'experiment-report', 'run-result', 'handoff'],
 };
@@ -192,6 +199,39 @@ export async function collectReviewInputs(
       });
     } catch {
       unavailable.push('comparison registry (unreadable)');
+    }
+  }
+
+  // Dataset provenance — what was discovered and what was actually
+  // acquired (source URL + content hash). Absence travels as a declared
+  // scope gap: a reviewer that cannot see the data's origin cannot judge
+  // toy-vs-real evidence, and silence would read as "probably fine".
+  if (wanted.has('dataset-candidates')) {
+    const candidatesPath = join(root, 'knowledge', 'dataset-candidates.json');
+    const candidatesText = await readIfExists(candidatesPath);
+    if (candidatesText !== null) {
+      inputs.push({
+        kind: 'dataset-candidates',
+        ref: posixRel(root, candidatesPath),
+        sha256: sha256Of(candidatesText),
+        content: candidatesText,
+      });
+    } else {
+      unavailable.push('knowledge/dataset-candidates.json (no dataset discovery yet)');
+    }
+  }
+  if (wanted.has('dataset-acquisitions')) {
+    const acquisitionsPath = join(root, 'knowledge', 'dataset-acquisitions.json');
+    const acquisitionsText = await readIfExists(acquisitionsPath);
+    if (acquisitionsText !== null) {
+      inputs.push({
+        kind: 'dataset-acquisitions',
+        ref: posixRel(root, acquisitionsPath),
+        sha256: sha256Of(acquisitionsText),
+        content: acquisitionsText,
+      });
+    } else {
+      unavailable.push('knowledge/dataset-acquisitions.json (nothing acquired yet)');
     }
   }
 

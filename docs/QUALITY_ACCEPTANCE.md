@@ -9,8 +9,9 @@
 | 上一轮的缺陷 | 门 | 拦截点 |
 |---|---|---|
 | idea 无新意/从未判断 | novelty 缺失或过期即阻断；每条 claim 必须带 `evidence[]` 引证；degraded 本地 pass 7 天新鲜度时钟 | `idea experiment` 入口 |
-| 基线非 SOTA、全是自写变体 | `baseline-adequacy-v1` agent 判定（≥1 已发表基线，带引证行） | `paper compile`（`comparison gate` 只警告） |
+| 基线非 SOTA、全是自写变体 | `baseline-adequacy-v1` agent 判定（≥1 已发表基线，带引证行）+ `comparison plan` 规划近期强基线清单 | `paper compile`（`comparison gate` 只警告） |
 | 零基线也放行 | comparison 注册表为空 → gate 阻断 | `comparison gate` / `next` |
+| 数据集像 demo、无溯源 | 评审输入携带 `dataset-candidates`/`dataset-acquisitions`（来源+hash），量规新增 `dataset quality` 轴；数据集走 `discover→authorize→acquire` 自主获取 | `idea review` |
 | smoke 小切片当论文证据 | 证据档位门：smoke 档禁编译；quick 档手稿必须含 `Evidence tier:` 声明 | `paper compile` |
 | 双种子结果全同（零方差） | 阻断 `set-status SUPPORTED`，`--waive-zero-variance` 记 Decision | analysis 阶梯 + set-status |
 | 无判定产物直设 SUPPORTED | analysis verdict 与 `evidence-strength-v1` 产物必须同时在场 | `set-status SUPPORTED` |
@@ -49,12 +50,14 @@ cd <workspace>/ideaseek && pnpm test > /tmp/gate-linux.log 2>&1; echo EXIT=$?
 2. `idea novelty <id>` → 读 `ideas/<id>/novelty.json`：每条 claim 有非空 `evidence[]`，`ref` ∈ candidates 或 `local-index`，锚点 claim 引证了自己的 `closestPaperRef`
 3. 若报告 `priorArtDegraded: true`：随后 `idea experiment` 的 stderr 出现 `prior-art degraded` 警告（新鲜放行；把 `generatedAt` 改老于 7 天再跑 → 阻断并点名双出口，即新鲜度时钟；`stale --idea` 同步行显示时钟过期）——用完恢复原值
 4. **断言 B**：0 条 comparison 时 `comparison gate` 阻断并提示 `comparison discover`
-5. `comparison discover` → 注册**已发表**方法（官方 repo 或论文实现）。**自写骨架只允许用于 smoke 过门，不得作为论文证据**——这正是上一轮的病灶
-6. `comparison assess` → `knowledge/baseline-adequacy.json`：`verdict` + 非空引证 `evidence[]`
-7. `protocol propose` → `confirm protocol`：声明的 `baselineEntries` 未注册 → 拒绝锁定并给出注册命令（注册后通过）
-8. 实验 `--scale quick`、≥2 seeds：若种子结果全同 → `set-status SUPPORTED` 被零方差阻断（**断言 C**）；`--waive-zero-variance` 记 Decision 后可过
-9. `idea analyze` → 生成 `ideas/<id>/experiments/evidence-strength-v1` 产物（contract 正确、带引证）
-10. **断言 D**：缺 analysis verdict 或缺 evidence-strength 产物时 `set-status SUPPORTED` 阻断；两者齐备后通过
+5. **自主找 SOTA**：`comparison plan`（Comparison Planner 综合研究问题/语料/近期文献提出清单，须含近期强基线与直接最近邻）→ `comparison matrix --confirm` 应用到注册表；或走 `comparison discover` 候选 → 注册**已发表**方法（官方 repo 或论文实现）。**自写骨架只允许用于 smoke 过门，不得作为论文证据**——这正是上一轮的病灶。断言：注册表 ≥1 方法带已发表来源论文
+6. **自主找数据集**：`datasets discover --question "<研究问题>" --json` → `datasets explain <id>`（来源/许可/大小/与问题的关联理由）→ `datasets authorize <id> --grant --reason "..."` → `datasets acquire <id> ... --confirm` → `data describe`。**断言 G**：`knowledge/dataset-candidates.json` 与 `knowledge/dataset-acquisitions.json` 存在，records 带 `sourceUrl` + `sha256`（真实下载溯源，非 demo 手放数据）
+7. `comparison assess` → `knowledge/baseline-adequacy.json`：`verdict` + 非空引证 `evidence[]`
+8. `protocol propose` → `confirm protocol`：声明的 `baselineEntries` 未注册 → 拒绝锁定并给出注册命令（注册后通过）
+9. 实验 `--scale quick`、≥2 seeds：若种子结果全同 → `set-status SUPPORTED` 被零方差阻断（**断言 C**）；`--waive-zero-variance` 记 Decision 后可过
+10. `idea analyze` → 生成 `ideas/<id>/experiments/evidence-strength-v1` 产物（contract 正确、带引证）
+11. **断言 D**：缺 analysis verdict 或缺 evidence-strength 产物时 `set-status SUPPORTED` 阻断；两者齐备后通过
+12. `idea review <id>` → **断言 H**：Review artifact 的 `inputs` 含 `dataset-candidates` 与 `dataset-acquisitions`（或在 `scope.unavailable` 里如实声明缺失），且量规含 `dataset quality` 轴——评审员必须看得到"用了什么数据、从哪来的"才能判玩具级证据
 
 ### Q3 — 论文链（编译门逐条触发）
 
@@ -69,6 +72,7 @@ cd <workspace>/ideaseek && pnpm test > /tmp/gate-linux.log 2>&1; echo EXIT=$?
 对最终 `main.pdf` 与产物逐条打勾：
 
 - [ ] ≥1 行来自**已发表**基线（`sourceKind` 标注，非全部 own/asserted）
+- [ ] 数据集经 `discover→authorize→acquire` 自主获取且有溯源（`sourceUrl`+`sha256`），评审 inputs 含 dataset 两项、量规按 `dataset quality` 轴给出判定（非玩具级，或已如实标注弱点）
 - [ ] 无 smoke 档数据行；若为 quick 证据，正文含 `Evidence tier:` 声明
 - [ ] ≥2 seeds 且非零方差（或存在豁免 Decision 记录）
 - [ ] novelty 报告新鲜、claim 带引证

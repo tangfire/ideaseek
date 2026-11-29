@@ -155,6 +155,10 @@ Rules:
   * baseline strength: are the declared comparisons established methods or
     only the idea's own variants? Rows whose sourceKind is "asserted" and
     ablation controls are not evidence of beating anything published.
+  * dataset quality: do dataset-candidates and dataset-acquisitions show a
+    real benchmark with recorded provenance (source, size, license) that
+    fits this question — a toy/demo-grade source or no acquisition record
+    caps how strong any claim built on that data can be.
   * evidence strength: weigh the evidence tier when present (scale, seeds,
     zeroVariance, varianceUnknown) — toy-tier or zero-variance evidence
     caps how strong any claim from it can be.
