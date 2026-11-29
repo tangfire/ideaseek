@@ -25,6 +25,10 @@
 | Synthesis Lead | 各角色候选和讨论记录 | 最终候选集合与取舍理由 | 不能删除竞争解释和失败意见 |
 | Workflow Supervisor | 所有状态和策略 | 阶段推进、重试、审批请求 | 不能绕过预算、required comparison 和权限 |
 
+## 判定产物门
+
+判断归 Agent、边界归平台：新意、基线充足性、证据强度、成稿审稿是语义判断，由对应角色产出带 `evidence[]` 引证的判定产物（`novelty-check-v1`、`baseline-adequacy-v1`、`evidence-strength-v1`、`manuscript-review-v1`）；平台只硬编码机械边界——产物必须存在且新鲜、引证必须指向真实对象、缺失或过期即阻断（豁免走 `--waive-novelty` / Decision 审计）。degraded（仅本地索引）的新意 pass 放行但警告，7 天新鲜度时钟过期后按过期处理。
+
 ## 工具命名
 
 最小工具集合：`paper_read`、`pdf_extract`、`knowledge_search`、`github_search`、`repo_metadata`、`git_clone`、`git_checkout`、`workspace_edit`、`shell_test`、`container_build`、`experiment_submit`、`run_log_read`、`artifact_publish`、`request_approval`。

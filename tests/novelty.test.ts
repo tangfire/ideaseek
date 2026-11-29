@@ -388,4 +388,57 @@ describe('ideaseek idea novelty (ARIS novelty-check backend)', () => {
     expect(blocked.stderr).toContain('nothing was written');
     await readFile(noveltyFile(project), 'utf8'); // previous report untouched
   }, 300_000);
+
+  it('rejects claims without evidence citations', async () => {
+    const project = await setupCheckedIdea();
+    const failed = await runCli(project, ['idea', 'novelty', ideaId, '--harness', 'fake'], {
+      IDEASEEK_FAKE_NOVELTY_OUTPUT: JSON.stringify({
+        ideaId,
+        cardVersion: 1,
+        verdict: 'PROCEED',
+        score: 9,
+        positioning: 'p',
+        claims: [{ claim: 'c', closestPaperRef: null, overlap: 'o', delta: 'd' }],
+        patents: [],
+        priorArtDegraded: true,
+        notes: [],
+      }),
+    });
+    expect(failed.code).not.toBe(0);
+    expect(failed.stderr).toContain('.evidence must be a non-empty array');
+    await expect(readFile(noveltyFile(project), 'utf8')).rejects.toThrow();
+  }, 180_000);
+
+  it('warns on a fresh degraded novelty report and blocks once the clock expires', async () => {
+    // Degraded used to be honest-but-silent: the experiment consumed a
+    // local-only prior-art pass without saying so, forever. Fresh = visible
+    // warning; once the freshness clock expires the report blocks like any
+    // stale one (both exits named).
+    const project = await setupCheckedIdea();
+    expect(
+      (await runCli(project, ['run', '--question', 'novelty degraded', '--enqueue-only'])).code,
+    ).toBe(0);
+    const shown = await runCli(project, ['idea', 'novelty', ideaId, '--harness', 'fake', '--json']);
+    expect(shown.code, shown.stderr).toBe(0);
+
+    const fresh = await runCli(project, ['idea', 'experiment', ideaId, '--json']);
+    expect(fresh.code, fresh.stdout + fresh.stderr).toBe(0);
+    expect(fresh.stderr).toContain('prior-art degraded');
+
+    const file = noveltyFile(project);
+    const persisted = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+    await writeFile(
+      file,
+      JSON.stringify(
+        { ...persisted, generatedAt: Date.now() - 7 * 24 * 60 * 60 * 1000 - 1_000 },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+    const expired = await runCli(project, ['idea', 'experiment', ideaId, '--scale', 'quick']);
+    expect(expired.code).toBe(2);
+    expect(expired.stderr).toContain('older than 7d');
+    expect(expired.stderr).toContain('--waive-novelty');
+  }, 300_000);
 });

@@ -22,13 +22,25 @@ export const NOVELTY_SCHEMA = 'novelty-check-v1';
 
 export type NoveltyVerdict = 'PROCEED' | 'PROCEED_WITH_CAUTION' | 'ABANDON';
 
+/** One citation supporting a claim: a candidate paperKey, or the literal
+ * `local-index` documenting a negative "nothing closer found" search. */
+export interface NoveltyEvidence {
+  ref: string;
+  detail: string;
+}
+
 export interface NoveltyClaim {
   claim: string;
   /** paperKey from the local candidates (null = nothing close found). */
   closestPaperRef: string | null;
   overlap: string;
   delta: string;
+  /** What the claim was judged against — never a bare assertion. */
+  evidence: NoveltyEvidence[];
 }
+
+/** Sentinel evidence ref for "the local index was searched, nothing closer". */
+export const LOCAL_INDEX_REF = 'local-index';
 
 export interface PatentHit {
   patentNumber: string;
@@ -72,13 +84,20 @@ Reply with ONE JSON object and nothing else:
 {"verdict": "PROCEED|PROCEED_WITH_CAUTION|ABANDON", "score": <1-10>,
  "positioning": "...",
  "claims": [{"claim": "...", "closestPaperRef": "<paperKey from Candidates or null>",
-   "overlap": "...", "delta": "..."}],
+   "overlap": "...", "delta": "...",
+   "evidence": [{"ref": "<paperKey or local-index>", "detail": "..."}]}],
  "patents": [{"patentNumber": "...", "overlapRisk": "HIGH|MEDIUM|LOW", "notes": "..."}],
  "priorArtDegraded": <true|false>, "notes": ["..."]}
 
 Rules:
 - claims ≥ 1. closestPaperRef MUST be one of the Candidates paperKeys listed
   below, or null when nothing close exists — never invent a paper id.
+- Every claim carries ≥1 evidence entry — a bare assertion is rejected.
+  ref is a Candidates paperKey you actually read, or the literal
+  \`local-index\` documenting a "nothing closer found" search. When
+  closestPaperRef names a paper, at least one evidence entry MUST repeat
+  that same paperKey; when it is null, at least one entry MUST be
+  \`local-index\`.
 - ABANDON requires EVERY claim to name a specific candidate paper
   (closestPaperRef non-null) — a vague "not novel" is not allowed.
 - score: 1-10 (10 = clearly novel vs the candidate set).
@@ -217,6 +236,35 @@ export function validateNoveltyReport(
       if (typeof item?.delta !== 'string' || !item.delta.trim()) {
         errors.push(`${where}.delta must be a non-empty string`);
       }
+      const evidence = item?.evidence;
+      if (!Array.isArray(evidence) || evidence.length === 0) {
+        errors.push(
+          `${where}.evidence must be a non-empty array (cite what the claim was judged against)`,
+        );
+      } else {
+        for (const [j, ev] of evidence.entries()) {
+          const whereEv = `${where}.evidence[${j}]`;
+          if (typeof ev?.ref !== 'string' || !ev.ref.trim()) {
+            errors.push(`${whereEv}.ref must be a non-empty string`);
+          } else if (ev.ref !== LOCAL_INDEX_REF && !refs.has(ev.ref)) {
+            errors.push(
+              `${whereEv}.ref "${ev.ref}" is not among the provided candidates (never invent papers)`,
+            );
+          }
+          if (typeof ev?.detail !== 'string' || !ev.detail.trim()) {
+            errors.push(`${whereEv}.detail must be a non-empty string`);
+          }
+        }
+        if (ref !== null && ref !== undefined) {
+          if (!evidence.some((ev) => ev?.ref === ref)) {
+            errors.push(`${where}.evidence must cite the claim's closestPaperRef "${ref}"`);
+          }
+        } else if (!evidence.some((ev) => ev?.ref === LOCAL_INDEX_REF)) {
+          errors.push(
+            `${where}.evidence must include a "${LOCAL_INDEX_REF}" entry when closestPaperRef is null`,
+          );
+        }
+      }
     }
   }
 
@@ -318,15 +366,30 @@ export async function writeNoveltyReport(root: string, report: NoveltyReport): P
   return path;
 }
 
+/** Degraded (local-only) prior-art passes age out after this clock: for a
+ * week the honest local judgment counts as fresh, then it is stale like any
+ * other outdated report — re-run when web tools may be available. */
+export const DEGRADED_NOVELTY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export interface NoveltyGateResult {
+  /** False when a missing/stale report was waived (unchecked, not judged). */
+  applied: boolean;
+  waived: boolean;
+  /** True when the current report's prior-art search was degraded. */
+  degraded: boolean;
+}
+
 /**
  * Experiment gate: a CURRENT ABANDON verdict blocks runs unless the caller
  * explicitly waives with a reason (the CLI records the Decision/Event).
+ * A degraded (local-only) report is warned, not blocked — until its
+ * freshness clock runs out, after which it blocks like any stale report.
  */
 export function assertNoveltyClear(
   report: NoveltyReport | null,
   expected: { ideaId: string; cardVersion: number },
   opts: { waiveNovelty?: string } = {},
-): { applied: boolean; waived: boolean } {
+): NoveltyGateResult {
   if (!report || report.cardVersion !== expected.cardVersion) {
     // Missing or stale = unchecked, and unchecked used to pass silently —
     // the experiment ran on an idea whose prior-art status nobody had ever
@@ -334,7 +397,7 @@ export function assertNoveltyClear(
     // insist that it exists and is current (stale.ts surfaces freshness,
     // this gate enforces it at the write point).
     if (opts.waiveNovelty && opts.waiveNovelty.trim()) {
-      return { applied: false, waived: true };
+      return { applied: false, waived: true, degraded: false };
     }
     throw new IdeaseekError(
       'USER_INPUT_REQUIRED',
@@ -344,13 +407,29 @@ export function assertNoveltyClear(
       { ideaId: expected.ideaId, cardVersion: expected.cardVersion },
     );
   }
-  if (report.verdict !== 'ABANDON') return { applied: true, waived: false };
-  if (opts.waiveNovelty && opts.waiveNovelty.trim()) return { applied: true, waived: true };
-  throw new IdeaseekError(
-    'USER_INPUT_REQUIRED',
-    `novelty verdict ABANDON (score ${report.score}) blocks experiments for ${expected.ideaId} — ` +
-      `address it: ideaseek idea novelty ${expected.ideaId} --force, or waive with an audited reason: ` +
-      `ideaseek idea experiment ${expected.ideaId} --waive-novelty "<reason>"`,
-    { verdict: report.verdict, score: report.score },
-  );
+  if (report.verdict === 'ABANDON') {
+    if (opts.waiveNovelty && opts.waiveNovelty.trim()) {
+      return { applied: true, waived: true, degraded: report.priorArtDegraded };
+    }
+    throw new IdeaseekError(
+      'USER_INPUT_REQUIRED',
+      `novelty verdict ABANDON (score ${report.score}) blocks experiments for ${expected.ideaId} — ` +
+        `address it: ideaseek idea novelty ${expected.ideaId} --force, or waive with an audited reason: ` +
+        `ideaseek idea experiment ${expected.ideaId} --waive-novelty "<reason>"`,
+      { verdict: report.verdict, score: report.score },
+    );
+  }
+  if (report.priorArtDegraded && Date.now() - report.generatedAt > DEGRADED_NOVELTY_TTL_MS) {
+    if (opts.waiveNovelty && opts.waiveNovelty.trim()) {
+      return { applied: true, waived: true, degraded: true };
+    }
+    throw new IdeaseekError(
+      'USER_INPUT_REQUIRED',
+      `degraded novelty report for ${expected.ideaId} (local-only prior-art pass) is older than 7d — ` +
+        `refresh: ideaseek idea novelty ${expected.ideaId} --force, or waive with an audited reason: ` +
+        `ideaseek idea experiment ${expected.ideaId} --waive-novelty "<reason>"`,
+      { ideaId: expected.ideaId, generatedAt: report.generatedAt },
+    );
+  }
+  return { applied: true, waived: false, degraded: report.priorArtDegraded };
 }

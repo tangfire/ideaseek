@@ -381,6 +381,20 @@ function buildFakeOutput(request: HarnessTaskRequest, call: number): string {
           closestPaperRef: first,
           overlap: 'both reweight client contributions',
           delta: 'uses measured calibration error instead of sample counts',
+          evidence:
+            first !== null
+              ? [
+                  {
+                    ref: first,
+                    detail: 'closest local candidate read from the index (fake judge)',
+                  },
+                ]
+              : [
+                  {
+                    ref: 'local-index',
+                    detail: 'local index scan found nothing closer (fake judge)',
+                  },
+                ],
         },
       ],
       patents: [],

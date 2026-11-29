@@ -30,6 +30,7 @@ function validReport(): Record<string, unknown> {
         closestPaperRef: 'p1',
         overlap: 'shares federated averaging backbone',
         delta: 'adds client-drift correction term',
+        evidence: [{ ref: 'p1', detail: 'closest candidate in the offered set' }],
       },
     ],
     patents: [{ patentNumber: 'US1234567', overlapRisk: 'LOW', notes: 'different mechanism' }],
@@ -72,6 +73,16 @@ describe('novelty-check-v1 schema', () => {
       name: 'claim missing delta',
       report: mutate((r) => delete (r.claims as Record<string, unknown>[])[0]!.delta),
     },
+    {
+      name: 'claim without evidence',
+      report: mutate((r) => delete (r.claims as Record<string, unknown>[])[0]!.evidence),
+    },
+    {
+      name: 'empty evidence array',
+      report: mutate((r) => {
+        (r.claims as Record<string, unknown>[])[0]!.evidence = [];
+      }),
+    },
     { name: 'patents not array', report: mutate((r) => (r.patents = 'x')) },
     {
       name: 'patent bad overlapRisk',
@@ -108,6 +119,31 @@ describe('novelty-check-v1 schema', () => {
     {
       name: 'whitespace-only positioning',
       report: mutate((r) => (r.positioning = ' ')),
+    },
+    {
+      // Schema can't know the candidate list — membership stays TS-only.
+      name: 'evidence ref not among candidates',
+      report: mutate((r) => {
+        (
+          (r.claims as Record<string, unknown>[])[0]!.evidence as Record<string, unknown>[]
+        )[0]!.ref = 'ghost';
+      }),
+    },
+    {
+      name: 'evidence missing the claim anchor citation',
+      report: mutate((r) => {
+        (
+          (r.claims as Record<string, unknown>[])[0]!.evidence as Record<string, unknown>[]
+        )[0]!.ref = 'local-index';
+      }),
+    },
+    {
+      name: 'null-anchor claim without local-index evidence',
+      report: mutate((r) => {
+        const claim = (r.claims as Record<string, unknown>[])[0]!;
+        claim.closestPaperRef = null;
+        (claim.evidence as Record<string, unknown>[])[0]!.ref = 'p2';
+      }),
     },
   ];
   for (const testCase of tsOnly) {

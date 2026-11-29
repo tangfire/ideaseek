@@ -26,12 +26,24 @@
       "minItems": 1,
       "items": {
         "type": "object",
-        "required": ["claim", "closestPaperRef", "overlap", "delta"],
+        "required": ["claim", "closestPaperRef", "overlap", "delta", "evidence"],
         "properties": {
           "claim": { "type": "string", "minLength": 1 },
           "closestPaperRef": { "type": ["string", "null"] },
           "overlap": { "type": "string", "minLength": 1 },
-          "delta": { "type": "string", "minLength": 1 }
+          "delta": { "type": "string", "minLength": 1 },
+          "evidence": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["ref", "detail"],
+              "properties": {
+                "ref": { "type": "string", "minLength": 1 },
+                "detail": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
         }
       }
     },

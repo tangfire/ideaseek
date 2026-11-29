@@ -594,6 +594,28 @@ async function noveltyRow(root: string, ideaId: string): Promise<StaleRow> {
       };
     }
   }
+  if (report.priorArtDegraded) {
+    const { DEGRADED_NOVELTY_TTL_MS } = await import('../idea/novelty.js');
+    const ageMs = Date.now() - report.generatedAt;
+    if (ageMs > DEGRADED_NOVELTY_TTL_MS) {
+      return {
+        id,
+        scope: 'idea',
+        status: 'stale',
+        detail: `degraded prior-art pass ${Math.floor(ageMs / 86_400_000)}d old (local-only freshness clock expired)`,
+        invalidates: ['novelty freshness (degraded local-only pass aged out)'],
+        recovery,
+      };
+    }
+    return {
+      id,
+      scope: 'idea',
+      status: 'current',
+      detail: 'current card version; prior-art degraded (local index only)',
+      invalidates: [],
+      recovery,
+    };
+  }
   return {
     id,
     scope: 'idea',
