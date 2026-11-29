@@ -400,3 +400,30 @@ test('0008 迁移与写路径列名一致（真库语义核对，fake-db 不校�
   assert.match(sql, /UNIQUE \(project_id, content_hash\)/, '同内容幂等的原子件');
   assert.match(sql, /CREATE INDEX idx_material_project_status ON app\.cloud_material \(project_id, status\)/);
 });
+// --------------------------------------------------------------------------- 源文件回链（文件提取上传）
+
+test('source_file_id：本项目 ready 文件可回链；跨项目/未知名/非 ready 一律 400', async () => {
+  const { fake, as, project } = await build();
+  const base = {
+    project_id: project.id, external_file_id: 'file-src', path: 'papers/a.pdf', original_name: 'a.pdf',
+    size: 10, content_hash: 'sha-src', mime_type: 'application/pdf', storage_backend: 'db',
+    storage_key: 'k-src', referenced_count: 0, created_by: project.owner_id,
+    created_at: '2026-11-29T00:00:00.000Z',
+  };
+  fake.seed('cloud_file', { ...base, id: 'file-src-ready', status: 'ready' });
+  fake.seed('cloud_file', { ...base, id: 'file-src-dead', external_file_id: 'file-dead', status: 'superseded' });
+  fake.seed('cloud_file', { ...base, id: 'file-src-foreign', external_file_id: 'file-foreign', project_id: 'prj-not-mine' });
+
+  const ok = await call(as('owner-materials'), '/projects/prj-materials/materials',
+    web({ kind: 'paper_text', content: '提取自文件的正文', source_file_id: 'file-src-ready' }));
+  assert.equal(ok.status, 200, ok.raw);
+  assert.equal(fake.rowsOf('cloud_material')[0]!.source_file_id, 'file-src-ready', '回链没落库');
+
+  for (const [label, badId] of [['未知名', 'file-nope'], ['跨项目', 'file-src-foreign'], ['非 ready', 'file-src-dead']] as const) {
+    const res = await call(as('owner-materials'), '/projects/prj-materials/materials',
+      web({ kind: 'paper_text', content: `正文-${label}`, source_file_id: badId }));
+    assert.equal(res.status, 400, `${label} 应当被拒：${res.raw}`);
+    assert.equal(res.code, 'invalid_input:material.source_file_id');
+  }
+  assert.equal(fake.rowsOf('cloud_material').length, 1, '被拒的回链不得留下半行材料');
+});

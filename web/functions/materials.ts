@@ -115,6 +115,21 @@ export async function materialCreateView(
     runExternal = body.run.trim();
   }
 
+  // 可选的原文件回链（上传文件提取文本的场景）：只认本项目、状态 ready 的文件。
+  // 引用后 files 删除会走 referenced 409 保护（files.ts 删前重查本列）。
+  let sourceFileId: string | null = null;
+  if (body.source_file_id !== undefined && body.source_file_id !== null && body.source_file_id !== '') {
+    if (typeof body.source_file_id !== 'string' || body.source_file_id.length > 64) {
+      throw new BackendError('invalid_input:material.source_file_id', 400);
+    }
+    const file = rows<{ id: string; status: string }>(
+      await db.from<{ id: string; status: string }>('cloud_file').select('id,status').eq('id', body.source_file_id).eq('project_id', project.id).limit(1),
+      BackendError,
+    )[0];
+    if (!file || file.status !== 'ready') throw new BackendError('invalid_input:material.source_file_id', 400);
+    sourceFileId = file.id;
+  }
+
   const contentHash = await sha256Hex(`${kind}\n${content}`);
   const now = new Date().toISOString();
 
@@ -145,7 +160,7 @@ export async function materialCreateView(
             content_hash: contentHash,
             status: 'pending',
             consumed_task_id: null,
-            source_file_id: null,
+            source_file_id: sourceFileId,
             created_by: viewer.ownerId,
             created_at: now,
             updated_at: now,
