@@ -16,6 +16,12 @@ const STATUS_LABEL: Record<string, string> = {
   superseded: '已删除',
 };
 
+function formatBytes(size: number): string {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export interface MaterialCard {
   external_material_id: string;
   kind: string;
@@ -56,12 +62,31 @@ export function MaterialForm({
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [uploadNote, setUploadNote] = useState<string | null>(null);
 
+  // 大小限制在选择时就拦，不等上传后被服务端打回；限额来自与文件清单同一接口，
+  // 查询未就绪时用服务端同值的默认（7 MiB），两侧口径一致。
+  const capability = useQuery({
+    queryKey: ['files', projectId],
+    queryFn: ({ signal }) =>
+      requestJson<{ ok: true; capability: { max_file_bytes: number } }>(
+        `${APP}/views/files?${new URLSearchParams({ external_id: projectId })}`,
+        signal,
+      ),
+    retry: false,
+    gcTime: 0,
+  });
+  const maxBytes = capability.data?.capability.max_file_bytes ?? 7 * 1024 * 1024;
+
   /** 选文件 → 提取文本进文本框（可编辑）；原文件在提交时才上传，放弃选择不产生孤儿文件。 */
   async function pickFile(next: File | null) {
     if (!next) return;
     setError(null);
     setNotice(null);
     setUploadNote(null);
+    if (next.size > maxBytes) {
+      setSourceFile(null);
+      setError(`单文件最大 ${formatBytes(maxBytes)}，该文件 ${formatBytes(next.size)}。`);
+      return;
+    }
     if (!isSupportedFile(next)) {
       setSourceFile(null);
       setError('只支持 PDF、TXT、MD、CSV、JSON 文件。');
@@ -90,6 +115,10 @@ export function MaterialForm({
   /** 提交时才上传原文件（尽力而为）：失败不拦材料登记，如实提示。 */
   async function uploadSource(): Promise<string | null> {
     if (!sourceFile) return null;
+    if (sourceFile.size > maxBytes) {
+      setUploadNote(`文件超过单文件上限（${formatBytes(maxBytes)}），未上传原文件；文本仍会提交。`);
+      return null;
+    }
     const safeName = sourceFile.name.replace(/[^\w.\-]+/g, '_').slice(-80) || 'paper-upload';
     const mime = sourceFile.type === 'application/pdf' ? 'application/pdf'
       : /\.json$/i.test(sourceFile.name) ? 'application/json'
@@ -179,10 +208,11 @@ export function MaterialForm({
       </label>
       <div style={{ marginTop: 8 }}>
         <label>
-          或上传文件提取文本{' '}
+          或上传文件提取文本（单文件最大 {formatBytes(maxBytes)}）{' '}
           <input
             type="file"
             accept=".pdf,.txt,.md,.csv,.json,application/pdf,text/plain,text/csv,application/json"
+            style={{ maxWidth: '100%' }}
             disabled={busy || extractBusy}
             onChange={(event) => void pickFile(event.target.files?.item(0) ?? null)}
           />

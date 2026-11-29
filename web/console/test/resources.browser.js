@@ -76,7 +76,7 @@ async (page) => {
   check(!(await simulated.innerText()).includes('0.9997'), '模拟详情显示了指标');
   await simulated.getByRole('button', { name: '收起记录', exact: true }).click();
   for (const text of ['已登记提交 · report', '暂存中 · 尚未提交 · report', '已中止 · report']) await panel.getByText(text, { exact: true }).waitFor();
-  check(await panel.locator('input[type=file]').count() === 1, '上传入口缺失');
+  check(await panel.locator('input[type=file]').count() === 2, '材料中心应有两个上传入口：文件区与分析表单');
   check(await panel.locator('.file-list a,.file-list [download],.file-list button').count() === 0, '空文件清单生成了无法兑现的动作');
   const widths = [];
   for (const width of [1440, 1024, 900, 768, 390, 320]) {

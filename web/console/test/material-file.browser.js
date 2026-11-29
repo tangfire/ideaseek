@@ -86,7 +86,14 @@ async (page) => {
   await textarea.waitFor();
   const fileInput = page.locator('input[type=file]').first();
 
-  // 2) 坏 PDF：诚实报错、文本框保持为空、粘贴兜底仍在
+  // 2) 超限文件：选择时就被前端拦下——不发上传请求、不提取、文本框保持为空
+  await fileInput.setInputFiles({ name: 'huge.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(8 * 1024 * 1024) });
+  await page.getByText('单文件最大 7.0 MB，该文件 8.0 MB。', { exact: true }).waitFor();
+  check(fileUploads.length === 0, '超限文件竟然发出了上传请求');
+  check((await textarea.inputValue()) === '', '超限文件不该进入提取');
+  check(await page.getByText('已从', { exact: false }).count() === 0, '超限文件不该出现提取成功提示');
+
+  // 3) 坏 PDF：诚实报错、文本框保持为空、粘贴兜底仍在
   await fileInput.setInputFiles({ name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('this is not a pdf') });
   await page.getByText('无法解析这个 PDF（可能已损坏），可改用文本粘贴。', { exact: true }).waitFor();
   check((await textarea.inputValue()) === '', '坏 PDF 不该往文本框塞内容');
