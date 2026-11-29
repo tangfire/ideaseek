@@ -20,6 +20,7 @@ import { registerAccount, loginAccount, logoutAccount, authMe } from './accounts
 import { resourceView } from './resources.ts';
 import { materialCreateView, materialListView, materialDeleteView } from './materials.ts';
 import { fileUploadView, fileListView, fileDownloadView, fileDeleteView } from './files.ts';
+import { llmConfigView, llmConfigSave } from './llm-config.ts';
 import { fileStore } from './storage.ts';
 
 export interface Deps {
@@ -493,6 +494,18 @@ export function application(deps: Deps) {
     if (tokenRevokeMatch && request.method === 'DELETE') {
       const viewer = await resolveViewer(request, db, BackendError);
       return tokenRevoke(db, viewer, tokenRevokeMatch[1]!, BackendError);
+    }
+
+    // 模型服务配置：读只有脱敏元数据，写=校验跑通才保存（Key 只进 cloud_llm_config）。
+    if (path === '/views/llm-config' && request.method === 'GET') {
+      const viewer = await resolveViewer(request, db, BackendError);
+      return llmConfigView(db, viewer, BackendError);
+    }
+
+    if (path === '/llm-config' && request.method === 'POST') {
+      const viewer = await resolveViewer(request, db, BackendError);
+      const body = await request.json().catch(() => ({})) as Record<string, unknown>;
+      return llmConfigSave(db, viewer, body, BackendError);
     }
 
     // M6: 同步健康自检（F16.2）

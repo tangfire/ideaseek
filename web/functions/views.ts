@@ -453,6 +453,14 @@ export async function projectView(
               can_supply: writable,
               material_kinds: ['paper_text', 'paper_abstract'],
             },
+          } : run.block_reason === 'auth_required' ? {
+            block_detail: {
+              kind: 'AUTH_REQUIRED',
+              message: '模型服务凭据未配置或验证失败，运行已暂停。',
+              next: '配置模型服务凭据后继续运行。',
+              // 同 can_supply：配置动作只给 Owner，读者只看说明。
+              can_configure: writable,
+            },
           } : {}),
         }))
       : runs.map((run) => ({

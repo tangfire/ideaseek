@@ -526,3 +526,44 @@ test('handleStep 完成：COMPLETED 标 succeeded + finished_at，再步返回 c
   const again = await handleStep(fake.db, fake.BackendError, { run_id: run.id }, owner.id);
   assert.equal(again.action, 'completed');
 });
+
+test('auth_required 闭环：无凭据阻断、恢复门不烧重试、配置后继续执行', async () => {
+  const { fake, engine, owner, run } = setup();
+  setApiKey(''); // 明确无凭据（等价于 Owner 尚未在控制台配置）
+  const restore = mockLlmFetch();
+  try {
+    await engine.enqueueTask({
+      runId: run.id,
+      kind: 'analyze_paper',
+      phaseTag: 'PAPER_ANALYSIS',
+      externalTaskId: 'task-auth-1',
+      payload: { paper_id: 'p1', abstract: 'An abstract long enough to be treated as input.' },
+    });
+
+    const first = await handleStep(fake.db, fake.BackendError, { run_id: run.id }, owner.id);
+    assert.equal(first.action, 'blocked');
+    assert.equal(first.run?.block_reason, 'auth_required', '缺凭据必须阻断在 auth_required，不是静默失败');
+    assert.ok(first.events?.some((e) => e.type === 'run_blocked'), '阻断要落事件');
+    const afterFirst = (await engine.listTasks(run.id)).find((t) => t.external_task_id === 'task-auth-1')!;
+    assert.ok(afterFirst.status === 'queued' || afterFirst.status === 'failed', `任务状态：${afterFirst.status}`);
+    assert.equal(afterFirst.result, null, '缺凭据不得留下成功结果');
+
+    // 恢复门：凭据仍未配置 → 直接 blocked，不再认领（不烧重试次数）。
+    const second = await handleStep(fake.db, fake.BackendError, { run_id: run.id }, owner.id);
+    assert.equal(second.action, 'blocked');
+    const afterSecond = (await engine.listTasks(run.id)).find((t) => t.external_task_id === 'task-auth-1')!;
+    assert.equal(afterSecond.attempt, afterFirst.attempt, '无凭据的重复步进烧了重试次数');
+
+    // Owner 在控制台完成配置与校验（这里用注入模拟 cloud_llm_config 已就绪）。
+    setApiKey('test-key-for-mock');
+    const third = await handleStep(fake.db, fake.BackendError, { run_id: run.id }, owner.id);
+    assert.ok(third.action === 'claimed' || third.action === 'advanced', `配置后应继续：${third.action} ${third.message}`);
+    const runRow = await engine.getRun(run.id);
+    assert.notEqual(runRow?.block_reason, 'auth_required', '凭据就绪后阻断必须解除');
+    const done = (await engine.listTasks(run.id)).find((t) => t.external_task_id === 'task-auth-1')!;
+    assert.equal(done.status, 'succeeded', '恢复后任务应真正执行成功');
+  } finally {
+    setApiKey('test-key-for-mock');
+    restore();
+  }
+});
