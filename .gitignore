@@ -52,3 +52,6 @@ research.yaml.bak-*
 # stale locks moved aside when Windows would not delete them (discardStaleLock)
 .build-lock.stale*/
 .local/
+# Browser journey artifacts (playwright-cli sessions, screenshots)
+.playwright-cli/
+output/
