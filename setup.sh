@@ -15,6 +15,18 @@ info()  { echo -e "${GREEN}[ok]${NC} $1"; }
 warn()  { echo -e "${YELLOW}[!]${NC} $1"; }
 fail()  { echo -e "${RED}[✗]${NC} $1"; }
 step()  { echo -e "\n${GREEN}==>${NC} $1"; }
+# 分步计时：DSW 实例几小时一换，安装慢必须能归因而不是靠猜。
+# 每个阶段结束打印 "[time] <phase>: Ns"，末尾给 total。
+PHASE_NAME=""
+PHASE_T=0
+phase() {
+  local now=$SECONDS
+  if [ -n "$PHASE_NAME" ]; then
+    echo -e "${GREEN}[time]${NC} $PHASE_NAME: $((now - PHASE_T))s"
+  fi
+  PHASE_NAME="$1"
+  PHASE_T=$now
+}
 
 # 脚本内的 PATH 导出只对本进程生效；把目录持久化进 bashrc，用户下个
 # shell 才找得到（DSW 等镜像的 shell PATH 甚至可能没有 /usr/local/bin
@@ -82,6 +94,7 @@ else
 fi
 NODE_PREFIX="$PERSISTENT_NODE_PREFIX"
 
+phase "git+node"
 step "Checking required tools"
 
 # Git
@@ -204,6 +217,7 @@ if [ -n "$NPM_GLOBAL_BIN" ] && [ -d "$NPM_GLOBAL_BIN" ]; then
 fi
 
 # pnpm
+phase "pnpm"
 if command -v pnpm >/dev/null 2>&1; then
   info "pnpm $(pnpm --version)"
 else
@@ -222,6 +236,7 @@ else
 fi
 
 # Python
+phase "python-worker"
 if command -v python >/dev/null 2>&1; then
   PY_VER=$(python --version 2>&1 | awk '{print $2}')
   info "python $PY_VER"
@@ -302,6 +317,7 @@ else
   esac
 fi
 
+phase "pnpm-install"
 step "Installing IdeaSeek dependencies"
 info "npm registry: $IDEASEEK_NPM_REGISTRY (override: IDEASEEK_NPM_REGISTRY=...)"
 if [ -n "$PERSISTENT_NODE_PREFIX" ]; then
@@ -314,9 +330,11 @@ else
   pnpm install --registry="$IDEASEEK_NPM_REGISTRY"
 fi
 
+phase "build"
 step "Building IdeaSeek"
 pnpm build
 
+phase "link"
 step "Making ideaseek globally available"
 # npm link creates a global symlink to the local dist/cli.js
 npm link 2>/dev/null || {
@@ -357,6 +375,9 @@ if command -v ideaseek >/dev/null 2>&1; then
 else
   warn "ideaseek not on PATH yet — restart your terminal or run: npm link"
 fi
+
+phase ""
+info "total setup time: ${SECONDS}s"
 
 step "Setup complete!"
 echo ""
