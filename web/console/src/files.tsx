@@ -151,10 +151,15 @@ export function FileUpload({ projectId, onUploaded }: { projectId: string; onUpl
   );
 }
 
+/** 网关不路由 %2F（部署实测 sites_gateway_route_not_found）：斜杠必须原样保留，只逐段编码。 */
+function encodeFilePath(path: string): string {
+  return path.split('/').map(encodeURIComponent).join('/');
+}
+
 /** 文件行的下载：会话头在 fetch 里，临时 `<a download>` 只负责触发保存（§4.2）。 */
 async function downloadFile(path: string, externalId: string): Promise<void> {
   const { bytes, filename } = await fetchBinary(
-    `${APP}/files/${encodeURIComponent(path)}?${new URLSearchParams({ external_id: externalId })}`,
+    `${APP}/files/${encodeFilePath(path)}?${new URLSearchParams({ external_id: externalId })}`,
   );
   const url = URL.createObjectURL(bytes);
   const anchor = document.createElement('a');
@@ -189,7 +194,7 @@ export function FileList({ projectId, writable = false }: { projectId: string; w
     setError(null);
     try {
       await mutateJson(
-        `${APP}/files/${encodeURIComponent(path)}?${new URLSearchParams({ external_id: projectId })}`,
+        `${APP}/files/${encodeFilePath(path)}?${new URLSearchParams({ external_id: projectId })}`,
         { method: 'DELETE' },
       );
       await queryClient.invalidateQueries({ queryKey: ['files', projectId] });

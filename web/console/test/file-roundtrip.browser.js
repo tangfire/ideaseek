@@ -84,10 +84,12 @@ async (page) => {
   await panel.getByText('papers/sample.pdf（12 B）', { exact: true }).waitFor();
   await panel.getByText('平台存储', { exact: true }).first().waitFor();
 
-  const downloadResponse = page.waitForResponse((res) => res.url().includes('/app/files/papers%2Fsample.pdf'));
+  const downloadResponse = page.waitForResponse((res) => res.url().includes('/app/files/papers/sample.pdf'));
   await panel.getByRole('button', { name: '下载', exact: true }).click();
   await downloadResponse;
   check(downloads.length === 1, '下载请求应恰好一次');
+  // 网关不路由 %2F（部署实测 404）：路径斜杠必须原样进 URL，只逐段编码。
+  check(!downloads[0].includes('%2F'), `路径被整段编码，网关会 404：${downloads[0]}`);
   check(await panel.getByRole('alert').count() === 0, '下载后出现错误提示');
 
   // 与凭据测试同一做法：替换 confirm 返回值，不依赖会话层的对话框拦截（后者时序不稳定）。
