@@ -19,6 +19,8 @@ import { stepView } from './engine/step-driver.ts';
 import { registerAccount, loginAccount, logoutAccount, authMe } from './accounts.ts';
 import { resourceView } from './resources.ts';
 import { materialCreateView, materialListView, materialDeleteView } from './materials.ts';
+import { fileUploadView, fileListView, fileDownloadView, fileDeleteView } from './files.ts';
+import { fileStore } from './storage.ts';
 
 export interface Deps {
   db: Db;
@@ -651,6 +653,33 @@ export function application(deps: Deps) {
     if (materialDeleteMatch && request.method === 'DELETE') {
       const viewer = await resolveViewer(request, db, BackendError);
       return materialDeleteView(db, viewer, decodeURIComponent(materialDeleteMatch[1]!), BackendError);
+    }
+
+    // 云端文件管理四路由（HIGH_LEVEL_DESIGN_PAPER_MATERIAL.md §3.4，切片 2）。
+    // 存储底座按探针单例解析：上传/清单要下发 capability，下载按行内 backend 分派。
+    const fileUploadMatch = path.match(/^\/projects\/([^/]+)\/files$/);
+    if (fileUploadMatch && request.method === 'POST') {
+      const viewer = await resolveViewer(request, db, BackendError);
+      const store = await fileStore(db, BackendError);
+      return fileUploadView(db, viewer, store, decodeURIComponent(fileUploadMatch[1]!), request, BackendError);
+    }
+    if (path === '/views/files' && request.method === 'GET') {
+      const externalId = url.searchParams.get('external_id');
+      if (!externalId) throw new BackendError('invalid_input', 400);
+      const viewer = await resolveViewer(request, db, BackendError);
+      const store = await fileStore(db, BackendError);
+      return fileListView(db, viewer, store, externalId, BackendError);
+    }
+    // 下载/删除的 path 含斜杠（papers/a/b.pdf），整段捕获后由视图层 decode + 校验。
+    const fileMatch = path.match(/^\/files\/(.+)$/);
+    if (fileMatch && (request.method === 'GET' || request.method === 'DELETE')) {
+      const externalId = url.searchParams.get('external_id');
+      if (!externalId) throw new BackendError('invalid_input', 400);
+      const viewer = await resolveViewer(request, db, BackendError);
+      const store = await fileStore(db, BackendError);
+      return request.method === 'GET'
+        ? fileDownloadView(db, viewer, store, externalId, fileMatch[1]!, BackendError)
+        : fileDeleteView(db, viewer, store, externalId, fileMatch[1]!, BackendError);
     }
 
     const projectMatch = path.match(/^\/projects\/([^/]+)$/);

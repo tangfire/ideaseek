@@ -78,7 +78,7 @@ interface AgentRow {
 // ---------------------------------------------------------------------------
 
 /** 相对路径、不含 `..`、不是绝对路径、不带 Windows 盘符与 `~`。 */
-function isSafeRelativePath(value: unknown): value is string {
+export function isSafeRelativePath(value: unknown): value is string {
   if (typeof value !== 'string' || value.length === 0 || value.length > 200) return false;
   if (value.startsWith('/') || value.startsWith('\\') || value.startsWith('~')) return false;
   if (/^[a-zA-Z]:/.test(value)) return false;

@@ -154,10 +154,34 @@ export async function createFileStore(db: Db, BackendError: BackendErrorLike, op
   return storageFileStore(module);
 }
 
-let cachedStore: Promise<FileStore> | null = null;
+// 按 db 实例缓存：生产只有一个 db（等价单例，探针每隔离体只跑一次）；
+// 测试每个用例换 fake db，各拿各的底座，不互相污染字节行。
+const storeCache = new WeakMap<Db, Promise<FileStore>>();
 
-/** 启动时确定一次的单例（设计稿："探针结果在启动时确定一次并写日志"）。 */
+/** 探针结果按 db 定一次（设计稿："探针结果在启动时确定一次并写日志"）。 */
 export function fileStore(db: Db, BackendError: BackendErrorLike): Promise<FileStore> {
-  cachedStore ??= createFileStore(db, BackendError);
-  return cachedStore;
+  let cached = storeCache.get(db);
+  if (!cached) {
+    cached = createFileStore(db, BackendError);
+    storeCache.set(db, cached);
+  }
+  return cached;
+}
+
+/**
+ * 按**行内** backend 取底座（设计稿 §3.5："读写始终按行内 backend 分派，
+ * 允许迁移期两种底座并存"）。当前探针结果与行一致时调用方应直接用当前实例，
+ * 只有不一致才走到这里。storage 底座但模块不可用 → null，调用方如实报 503，
+ * 不把"读不到"降级成空内容。
+ */
+export async function openStoreFor(
+  db: Db,
+  BackendError: BackendErrorLike,
+  backend: 'qoder_storage' | 'db',
+  options: CreateFileStoreOptions = {},
+): Promise<FileStore | null> {
+  if (backend === 'db') return dbFileStore(db, BackendError);
+  if (backend !== 'qoder_storage') return null;
+  const module = await loadStorageModule(options);
+  return module ? storageFileStore(module) : null;
 }
