@@ -402,7 +402,7 @@ test('0008 迁移与写路径列名一致（真库语义核对，fake-db 不校�
 });
 // --------------------------------------------------------------------------- 源文件回链（文件提取上传）
 
-test('source_file_id：本项目 ready 文件可回链；跨项目/未知名/非 ready 一律 400', async () => {
+test('source_file_id：external_file_id 与内部 uuid 两种形状都认；跨项目/未知名/非 ready 一律 400', async () => {
   const { fake, as, project } = await build();
   const base = {
     project_id: project.id, external_file_id: 'file-src', path: 'papers/a.pdf', original_name: 'a.pdf',
@@ -410,20 +410,32 @@ test('source_file_id：本项目 ready 文件可回链；跨项目/未知名/非
     storage_key: 'k-src', referenced_count: 0, created_by: project.owner_id,
     created_at: '2026-11-29T00:00:00.000Z',
   };
-  fake.seed('cloud_file', { ...base, id: 'file-src-ready', status: 'ready' });
-  fake.seed('cloud_file', { ...base, id: 'file-src-dead', external_file_id: 'file-dead', status: 'superseded' });
-  fake.seed('cloud_file', { ...base, id: 'file-src-foreign', external_file_id: 'file-foreign', project_id: 'prj-not-mine' });
+  // 非 uuid 主键 + external 形状（前端上传响应只回 external_file_id）
+  fake.seed('cloud_file', { ...base, id: 'file-internal-1', external_file_id: 'file-ext-ready', status: 'ready' });
+  // uuid 主键 + 按 id 回链的形状
+  fake.seed('cloud_file', { ...base, id: '11111111-2222-3333-4444-555555555555', external_file_id: 'file-ext-uuid', content_hash: 'sha-uuid', storage_key: 'k-uuid', status: 'ready' });
+  fake.seed('cloud_file', { ...base, id: 'file-internal-dead', external_file_id: 'file-ext-dead', content_hash: 'sha-dead', storage_key: 'k-dead', status: 'superseded' });
+  fake.seed('cloud_file', { ...base, id: '22222222-3333-4444-5555-666666666666', external_file_id: 'file-ext-foreign', content_hash: 'sha-foreign', storage_key: 'k-foreign', project_id: 'prj-not-mine', status: 'ready' });
 
-  const ok = await call(as('owner-materials'), '/projects/prj-materials/materials',
-    web({ kind: 'paper_text', content: '提取自文件的正文', source_file_id: 'file-src-ready' }));
-  assert.equal(ok.status, 200, ok.raw);
-  assert.equal(fake.rowsOf('cloud_material')[0]!.source_file_id, 'file-src-ready', '回链没落库');
+  const okExternal = await call(as('owner-materials'), '/projects/prj-materials/materials',
+    web({ kind: 'paper_text', content: '提取自文件的正文', source_file_id: 'file-ext-ready' }));
+  assert.equal(okExternal.status, 200, okExternal.raw);
+  assert.equal(fake.rowsOf('cloud_material')[0]!.source_file_id, 'file-internal-1', 'external 形状必须解析成内部主键入库');
 
-  for (const [label, badId] of [['未知名', 'file-nope'], ['跨项目', 'file-src-foreign'], ['非 ready', 'file-src-dead']] as const) {
+  const okUuid = await call(as('owner-materials'), '/projects/prj-materials/materials',
+    web({ kind: 'paper_text', content: '按内部主键回链', source_file_id: '11111111-2222-3333-4444-555555555555' }));
+  assert.equal(okUuid.status, 200, okUuid.raw);
+
+  for (const [label, badId] of [['未知名', 'file-ext-nope'], ['跨项目', 'file-ext-foreign'], ['非 ready', 'file-ext-dead']] as const) {
     const res = await call(as('owner-materials'), '/projects/prj-materials/materials',
       web({ kind: 'paper_text', content: `正文-${label}`, source_file_id: badId }));
     assert.equal(res.status, 400, `${label} 应当被拒：${res.raw}`);
     assert.equal(res.code, 'invalid_input:material.source_file_id');
   }
-  assert.equal(fake.rowsOf('cloud_material').length, 1, '被拒的回链不得留下半行材料');
+  // uuid 形状但查无此行：干净400，绝不让 uuid 列类型转换变成 database_request_failed
+  const ghost = await call(as('owner-materials'), '/projects/prj-materials/materials',
+    web({ kind: 'paper_text', content: '幽灵主键', source_file_id: '99999999-9999-4999-8999-999999999999' }));
+  assert.equal(ghost.status, 400, ghost.raw);
+  assert.equal(ghost.code, 'invalid_input:material.source_file_id');
+  assert.equal(fake.rowsOf('cloud_material').length, 2, '被拒的回链不得留下半行材料');
 });

@@ -115,15 +115,24 @@ export async function materialCreateView(
     runExternal = body.run.trim();
   }
 
-  // 可选的原文件回链（上传文件提取文本的场景）：只认本项目、状态 ready 的文件。
-  // 引用后 files 删除会走 referenced 409 保护（files.ts 删前重查本列）。
+  // 可选的原文件回链（上传文件提取文本的场景）：值可以是 external_file_id
+  // （API 各处的公开标识，前端上传响应里只有它）或内部 uuid 主键——uuid 形状
+  // 才能安全查 uuid 列，否则 PG 会因类型转换抛 database_request_failed 而不是
+  // 干净的 400（部署态实测教训）。只认本项目、状态 ready 的文件；引用后
+  // files 删除走 referenced 409 保护（files.ts 删前重查本列）。
   let sourceFileId: string | null = null;
   if (body.source_file_id !== undefined && body.source_file_id !== null && body.source_file_id !== '') {
     if (typeof body.source_file_id !== 'string' || body.source_file_id.length > 64) {
       throw new BackendError('invalid_input:material.source_file_id', 400);
     }
+    const value = body.source_file_id.trim();
+    const byUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
     const file = rows<{ id: string; status: string }>(
-      await db.from<{ id: string; status: string }>('cloud_file').select('id,status').eq('id', body.source_file_id).eq('project_id', project.id).limit(1),
+      await db.from<{ id: string; status: string }>('cloud_file')
+        .select('id,status')
+        .eq(byUuid ? 'id' : 'external_file_id', value)
+        .eq('project_id', project.id)
+        .limit(1),
       BackendError,
     )[0];
     if (!file || file.status !== 'ready') throw new BackendError('invalid_input:material.source_file_id', 400);
