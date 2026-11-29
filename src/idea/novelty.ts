@@ -81,7 +81,8 @@ const OUTPUT_CONTRACT = `
 
 Reply with ONE JSON object and nothing else:
 
-{"verdict": "PROCEED|PROCEED_WITH_CAUTION|ABANDON", "score": <1-10>,
+{"ideaId": "<the ideaId from the context>", "cardVersion": <cardVersion from the context>,
+ "verdict": "PROCEED|PROCEED_WITH_CAUTION|ABANDON", "score": <1-10>,
  "positioning": "...",
  "claims": [{"claim": "...", "closestPaperRef": "<paperKey from Candidates or null>",
    "overlap": "...", "delta": "...",
@@ -90,6 +91,7 @@ Reply with ONE JSON object and nothing else:
  "priorArtDegraded": <true|false>, "notes": ["..."]}
 
 Rules:
+- ideaId and cardVersion MUST echo the values from the context input verbatim.
 - claims ≥ 1. closestPaperRef MUST be one of the Candidates paperKeys listed
   below, or null when nothing close exists — never invent a paper id.
 - Every claim carries ≥1 evidence entry — a bare assertion is rejected.
