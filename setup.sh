@@ -258,8 +258,18 @@ else
   pnpm_ok || npm_install_pnpm "" "https://registry.npmjs.org" || true
   if ! pnpm_ok && [ -n "$PERSISTENT_TOOLS_DIR" ] && command -v curl >/dev/null 2>&1; then
     warn "npm registries unreachable — standalone installer → $PERSISTENT_TOOLS_DIR/bin"
-    curl -fsSL --max-time 180 https://get.pnpm.io/install.sh |
-      env PNPM_HOME="$PERSISTENT_TOOLS_DIR/bin" SHELL=bash bash - || true
+    PnpmInstallScript="/tmp/ideaseek-pnpm-install.sh"
+    if curl -fsSL --max-time 60 https://get.pnpm.io/install.sh -o "$PnpmInstallScript"; then
+      # timeout 默认按进程组发信号：install.sh 自己内部的下载也必须有界
+      # —— --max-time 只覆盖取脚本这一步，实测卡死发生在脚本内部下载。
+      if command -v timeout >/dev/null 2>&1; then
+        timeout -k10 240 env PNPM_HOME="$PERSISTENT_TOOLS_DIR/bin" SHELL=bash \
+          bash "$PnpmInstallScript" || true
+      else
+        env PNPM_HOME="$PERSISTENT_TOOLS_DIR/bin" SHELL=bash bash "$PnpmInstallScript" || true
+      fi
+      rm -f "$PnpmInstallScript"
+    fi
     export PATH="$PERSISTENT_TOOLS_DIR/bin:$PATH"
   fi
   hash -r
