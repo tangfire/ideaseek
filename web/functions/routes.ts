@@ -160,6 +160,96 @@ export function application(deps: Deps) {
       return Response.json({ ok: true, received_bytes: bytes, aborted_at_cap: truncated });
     }
 
+    // 切片 0a（HIGH_LEVEL_DESIGN_PAPER_MATERIAL.md §7）：QODER_STORAGE 模块是否注入、
+    // put/get/remove 往返是否成立。只报布尔、字节数与耗时，不回显任何对象内容或服务端细节。
+    //
+    // 动态 import 放在 handler 里而不是模块顶层：`_qoder/storage.mjs` 只在部署期由
+    // 平台注入（同 backend.mjs 的前科，index.ts:7-13），顶层静态 import 一旦该模块
+    // 缺失会让**整个站点 boot 失败**——探针的职责是如实报告"没注入"，不是把站打挂。
+    if (path === '/probe/storage' && request.method === 'POST') {
+      await requireDiagnostic(request, db, BackendError);
+      const started = Date.now();
+      let envHasStorage = false;
+      try {
+        envHasStorage = Object.keys((Deno as unknown as { env: { toObject(): Record<string, string> } }).env.toObject()).includes(
+          'QODER_STORAGE',
+        );
+      } catch {
+        envHasStorage = false;
+      }
+
+      let moduleInjected: boolean;
+      let roundtrip = 'not_attempted';
+      let uploadedBytes = 0;
+      let matched: boolean | null = null;
+      try {
+        const mod = (await import('./_qoder/storage.mjs')) as {
+          storage?: {
+            upload(path: string, bytes: Uint8Array, options?: Record<string, unknown>): Promise<unknown>;
+            download(path: string): Promise<Response>;
+            remove(paths: string[]): Promise<unknown>;
+          };
+        };
+        moduleInjected = typeof mod.storage?.upload === 'function';
+        if (mod.storage) {
+          const key = `probe/${crypto.randomUUID()}.txt`;
+          const payload = new TextEncoder().encode(`ideaseek-storage-probe-${Date.now()}`);
+          uploadedBytes = payload.byteLength;
+          try {
+            await mod.storage.upload(key, payload, { contentType: 'text/plain', upsert: false });
+            const file = await mod.storage.download(key);
+            const got = new Uint8Array(await file.arrayBuffer());
+            matched = got.byteLength === payload.byteLength && got.every((byte, index) => byte === payload[index]!);
+            await mod.storage.remove([key]);
+            roundtrip = matched ? 'ok' : 'content_mismatch';
+          } catch (error) {
+            // 只报错误名：provider 的原始 message 可能带内部 URL（storage.md 的告诫）。
+            roundtrip = `failed:${(error as { name?: string }).name ?? 'unknown'}`;
+          }
+        }
+      } catch (error) {
+        moduleInjected = false;
+        roundtrip = `import_failed:${(error as { name?: string }).name ?? 'unknown'}`;
+      }
+      return Response.json({
+        ok: true,
+        env_has_qoder_storage: envHasStorage,
+        module_injected: moduleInjected,
+        roundtrip,
+        uploaded_bytes: uploadedBytes,
+        content_matched: matched,
+        elapsed_ms: Date.now() - started,
+      });
+    }
+
+    // 切片 0c：网关是否放行 multipart/form-data、`request.formData()` 能否解析。
+    // 解析失败是有效读数（触发 §3.4 的 octet-stream 降级），不当 500。
+    if (path === '/probe/multipart' && request.method === 'POST') {
+      await requireDiagnostic(request, db, BackendError);
+      const contentType = request.headers.get('content-type') ?? '';
+      const isMultipart = contentType.toLowerCase().startsWith('multipart/form-data');
+      if (!isMultipart) {
+        return Response.json({ ok: true, content_type: 'non_multipart', parsed: false, fields: [] });
+      }
+      try {
+        const form = await request.formData();
+        const fields: Array<{ name: string; size: number; is_file: boolean }> = [];
+        for (const [name, value] of form.entries()) {
+          if (typeof value === 'string') fields.push({ name, size: new TextEncoder().encode(value).byteLength, is_file: false });
+          else fields.push({ name, size: value.size, is_file: true });
+        }
+        return Response.json({ ok: true, content_type: 'multipart', parsed: true, fields });
+      } catch (error) {
+        return Response.json({
+          ok: true,
+          content_type: 'multipart',
+          parsed: false,
+          fields: [],
+          parse_error: (error as { name?: string }).name ?? 'unknown',
+        });
+      }
+    }
+
     if (path === '/probe/db' && request.method === 'GET') {
       await requireDiagnostic(request, db, BackendError);
       const tables = ['cloud_project', 'cloud_run', 'cloud_run_event', 'cloud_sync_batch', 'live_outbox'];

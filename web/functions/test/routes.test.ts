@@ -540,3 +540,50 @@ test('/app/step 归属：陌生登录者步进别人的项目 = idle，不是悄
   assert.equal(res.status, 200);
   assert.equal(res.json.action, 'idle');
 });
+
+test('/probe/storage 本地如实报"没注入"，不假装往返成功', async () => {
+  const { as } = await build();
+  const handle = as(null);
+  // 无凭据照旧 401——新探针不另开一道不设防的门。
+  assert.equal((await call(handle, '/probe/storage', { method: 'POST' })).status, 401);
+  const hit = await call(handle, '/probe/storage', { method: 'POST', headers: sync(DIAG_TOKEN) });
+  assert.equal(hit.status, 200, hit.raw);
+  assert.equal(hit.json.ok, true);
+  // 本地既无 QODER_STORAGE env 也无 _qoder/storage.mjs：两处都走失败分支，
+  // 读数必须如实（部署态的真往返是 spike 验收项，不在本地层假装通过）。
+  assert.equal(hit.json.env_has_qoder_storage, false);
+  assert.equal(hit.json.module_injected, false);
+  assert.match(String(hit.json.roundtrip), /^import_failed:/);
+  assert.equal(hit.json.content_matched, null, '没跑成往返就没有匹配结论');
+});
+
+test('/probe/multipart：FormData 往返可解析，非 multipart 如实报非 multipart', async () => {
+  const { as } = await build();
+  const handle = as(null);
+  assert.equal((await call(handle, '/probe/multipart', { method: 'POST' })).status, 401);
+
+  const plain = await call(handle, '/probe/multipart', {
+    method: 'POST',
+    headers: { ...sync(DIAG_TOKEN), 'content-type': 'text/plain' },
+    body: 'not a form',
+  });
+  assert.equal(plain.status, 200, plain.raw);
+  assert.equal(plain.json.content_type, 'non_multipart');
+  assert.equal(plain.json.parsed, false);
+
+  const form = new FormData();
+  form.append('file', new Blob(['hello-probe'], { type: 'text/plain' }), 'probe.txt');
+  form.append('path', 'papers/probe.txt');
+  const hit = await call(handle, '/probe/multipart', { method: 'POST', headers: sync(DIAG_TOKEN), body: form });
+  assert.equal(hit.status, 200, hit.raw);
+  assert.equal(hit.json.content_type, 'multipart');
+  assert.equal(hit.json.parsed, true, String(hit.json.parse_error ?? ''));
+  const fields = hit.json.fields as Array<{ name: string; size: number; is_file: boolean }>;
+  assert.deepEqual(
+    fields.map((f) => f.name).sort(),
+    ['file', 'path'],
+  );
+  const fileField = fields.find((f) => f.name === 'file')!;
+  assert.equal(fileField.is_file, true);
+  assert.equal(fileField.size, 'hello-probe'.length);
+});
