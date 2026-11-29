@@ -462,6 +462,31 @@ test('机器凭据两条路都认：自定义头是部署态唯一可用的那�
   );
 });
 
+test('界面签发的同步凭据必须能直接开门（F16.1 形状与 ≥32 下限一致）', async () => {
+  // 回归背景：tokenCreate 曾按 8 字节（16 hex）签发，而 authenticateSyncToken 的
+  // ≥32 下限先于它存在——每张 UI 凭据都 401，签发/列表/吊销的界面测试全绿也发现不了。
+  const { as } = await build();
+  const created = await call(as('owner-1'), '/views/tokens', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ label: 'diag-verify', scopes: ['push', 'diagnostics'], project_scope: [] }),
+  });
+  assert.equal(created.status, 200, created.raw);
+  const plain = String(created.json.plain_token ?? '');
+  assert.ok(plain.length >= 32, `明文 ${plain.length} 字符过不了 token.ts 的 ≥32 下限`);
+  assert.equal((await call(as(null), '/probe/db', { headers: sync(plain) })).status, 200, '签发即能开诊断门');
+  const pushOnly = await call(as('owner-1'), '/views/tokens', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ label: 'push-only', scopes: ['push'], project_scope: [] }),
+  });
+  assert.equal(
+    (await call(as(null), '/probe/db', { headers: sync(String(pushOnly.json.plain_token ?? '')) })).status,
+    403,
+    'push 范围照旧开不了诊断门',
+  );
+});
+
 // ---------------------------------------------------------------------------
 // /app/step：配额闸门与归属
 // ---------------------------------------------------------------------------

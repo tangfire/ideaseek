@@ -977,8 +977,10 @@ export async function tokenCreate(
 ): Promise<Response> {
   if (!viewer.ownerId) throw new BackendError('no_access', 403);
 
-  // 生成明文 token（16 hex，与 local newId 形状一致）
-  const plainToken = Array.from(crypto.getRandomValues(new Uint8Array(8)))
+  // 16 字节 → 32 hex：token.ts 的 ≥32 下限是"真实凭据不可猜"的防线（routes.test
+  // 的 fakeToken 注释同样钉住这条），8 字节形状签出来的 token 过不了 authenticateSyncToken，
+  // 界面发的每一张同步凭据都是死的。
+  const plainToken = Array.from(crypto.getRandomValues(new Uint8Array(16)))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 
