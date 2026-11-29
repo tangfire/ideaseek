@@ -102,11 +102,11 @@ function resolveProvider(input: LlmCallInput): LlmProviderConfig | null {
   return null;
 }
 
-/** step-driver 阻断恢复用：三处凭据来源任一可用即视为可执行。 */
+/** step-driver 阻断恢复用：与 resolveProvider 同一优先级，任一来源可用即视为可执行。 */
 export function hasLlmCredentials(provider?: LlmProviderConfig | null): boolean {
   if (provider && provider.apiKey.length > 0) return true;
   const injected = (globalThis as Record<string, unknown>).__DEEPSEEK_API_KEY;
-  if (typeof injected === 'string' && injected.length > 0) return true;
+  if (typeof injected === 'string') return injected.length > 0;
   try {
     const env = (globalThis as Record<string, unknown>).Deno as { env?: { get(k: string): string | undefined } } | undefined;
     const key = env?.env?.get('DEEPSEEK_API_KEY');
