@@ -628,3 +628,49 @@ afb9616 后全量基线（补跑，计划第 4 步）：`pnpm test` **exit 0** �
 - 铁律照旧：**key 零接触、证据 append-only、失败 3 次记 BLOCKED、只推 gitee、原始输入只读**。证据权威文件 `docs/ACCEPTANCE_EVIDENCE.md`（本节后即最新），进度 `docs/PROGRESS.md`。
 
 **推送状态：本节随 commit 推送；`git ls-remote origin main` 提交为准。**
+## 质量链专项验收（QUALITY_ACCEPTANCE Q0–Q5 · 2026-11-29 · 服务器实测）
+
+被测代码：`1d5cf7b`（pull --rebase 后）+ 验收期间 3 个修复 commit（`b2246db`、`1528d42`、`681466a`，均带回归测试并已推 gitee）。全新项目 `/mnt/workspace/journey-q`（3 篇真实论文 PDF，不复用 journey-a）。密钥零接触（doctor/models 只记 presence）。
+
+### 门禁汇总表（每道门：真实链路自然触发 vs 仅测试覆盖）
+
+| 断言/门 | 结果 | 触发方式 | 关键证据（journey-q 路径/命令输出） |
+|---|---|---|---|
+| Q0 拉取构建 | PASS | 自然 | `1d5cf7b`→`681466a`；`--version` 0.1.0；doctor ok=6/warn=2（只记 presence）；`grep -c resolve_persistent_node_prefix setup.sh`=2 |
+| Q1 Linux 全量回归 | PASS（修复后） | 自然 | 首跑 10 failed/3 文件（环境缺件：latexmk/pdftoppm 未装完 + DSW 前缀测试前提错）→ 补装 texlive-science/latexmk/poppler-utils + 修测试前提（`b2246db`）→ 复跑 **主 220 文件/1983 passed/0 failed + 交互 4/59 + python OK，EXIT=0** |
+| Q2-A novelty 缺失阻断实验 | PASS | 真实链路自然触发 | 无报告跑 `idea experiment` → **exit 2**，点名 `idea novelty` / `--waive-novelty` 双出口 |
+| Q2-novelty 结构（claim 引证） | PASS（修 2 缺陷后） | 真实链路 | 3 claims 全部非空 evidence、ref ∈ candidates、锚点引证 closestPaperRef；期间修 2 个真实缺陷：①整句 AND FTS 零命中致模型被喂"index is empty"（`1528d42`，OR 回退+回归测试）②契约示例缺必填 ideaId/cardVersion（`681466a`+测试钉住）；3 次有界重试内未遂即转根因修复 |
+| Q2-新鲜度时钟 | PASS | 真实链路自然触发 | `priorArtDegraded:true` 新鲜跑 → stderr `prior-art degraded` 警告+放行；`generatedAt` 改 8 天 → **exit 2 双出口阻断**；`stale --idea` 同步行 `STALE novelty … 8d old`；用后恢复（age 3.5h） |
+| Q2-B 空 comparison 阻断 | PASS | 真实链路自然触发 | `comparison gate` 0/0 → **FAIL exit 2**，提示 `comparison discover` |
+| Q2-自主找 SOTA | PASS | 真实链路 | `comparison plan`（2 候选）→ `matrix --confirm`；注册 feddg/pfedhn/fedavg（`--source paper-reimplementation --paper <语料 id>`）→ blueprint → implement → repair/smoke 全部 **smoke-tested**；自写实现仅用于 smoke，未直接充当论文数值 |
+| Q2-G 数据集台账 | PASS | 真实链路自然触发 | discover(3 候选,需开 external_search+allow_network) → explain(ds-pacs) → authorize(grant+Decision#18) → acquire：**sourceUrl=hf-mirror…/pacs/…parquet + sha256:4fc041ee… + 191395900 bytes**，`knowledge/dataset-acquisitions.json` 在场 |
+| Q2-H review 带数据集 | PASS | 真实链路自然触发 | `idea review --harness dsh`（首跑落 fake 已如实记录，显式 dsh 重跑为 v2）：inputs 含 **dataset-candidates + dataset-acquisitions**（带 sha256），量规含 **Dataset quality** 轴（v2 判 critical：所有 run dataSnapshotId=synthetic——如实标注的弱点） |
+| Q2-协议确认拒绝 | PASS | 真实链路自然触发 | `confirm protocol` → **exit 2** 点名未注册 fedavg；注册后 lock `proto-41aa45e9b531-v1` |
+| Q2-C 零方差阻断 SUPPORTED | PASS | 真实链路自然触发 | 专用 idea（det-collapse-permutation-probe）两次 quick run 指纹逐位相同（seeds [42,43]）→ `set-status SUPPORTED` → **exit 1 阻断**点名 `--waive-zero-variance`；豁免后 Decision 记录 + SUPPORTED 放行。旁证：seed42/43 敏感性实测输出不同（0.2719 vs 0.3868）——管线本身有真实方差，坍缩场景为受控构造 |
+| Q2-D 缺判定产物阻断 | PASS | 真实链路自然触发 | 缺 analysis verdict → `set-status SUPPORTED` **exit 1**（点名 `idea analyze`）；verdict+evidence-strength-v1 齐备后通过 |
+| Q3-E adequacy 缺失拒编译 | PASS | 真实链路自然触发 | 移走 baseline-adequacy.json → `paper compile` **exit 2** 点名 adequacy+`comparison assess`；恢复且 verdict=adequate（3 方法 smoke-tested 引证 5 行）后放行 |
+| Q3-F 档位门 | PASS | 真实链路自然触发（F2）+ 受控 staged（F1） | F1 smoke-only results.json → **exit 2** "smoke experiments cannot back a compiled paper"（staged：用真实 v4 smoke 数值，已恢复）；F2 删手稿 `Evidence tier:` 行 → **exit 2** 双出口；补回 → 编译通过 |
+| Q3-消融行默认排除 | PASS | 真实链路 | 默认 export 2 行 + `excluded 5 ablation-control row(s)`；`--include-ablations` → 7 行（kinds 含 ablation）；行带 sourceKind |
+| Q3-`compile --review` | PASS（warn 门） | 真实链路 | verdict=**revise**、11 issues、**构建仍成功**（exit 0）；`main.log` undefined=0、LaTeX Warning=0、main.pdf 5 页 |
+| Q4 论文终检 | 6 勾 / 2 部分勾（见下表） | 真实链路 | 见下 |
+| Q5 本节 + 总结 | 完成 | — | 本节即汇总（append-only） |
+
+### Q4 打勾表（逐项 · 勾/叉 + 依据）
+
+- [x] **≥1 行来自已发表基线（sourceKind 标注）**：export 含 `repro-fedavg`（sourceKind=baseline，paper-reimplementation+paperRef）；正文表 FedAvg 行已填真实记录值 20.54。部分：FedDG/pFedHN 格仍 `--`（其 reproduce 未跑完，手稿 manual-fixes 已如实列出）。
+- [x] **数据集自主获取+溯源+评审数据集轴**：sourceUrl+sha256 台账在场；review v2 inputs 含 dataset 两项、含 Dataset quality 轴。部分（如实）：v2 判 **not ready/critical**——所有实验 run 落在 synthetic:idea-workspace 而非已 staged 的 PACS（弱点已由评审如实点名，未粉饰）。
+- [x] **无 smoke 行 + Evidence tier 声明**：最终 export 0 个 smoke 行；main.tex 3 处 `Evidence tier: quick`。
+- [x] **≥2 seeds 且非零方差（或有豁免 Decision）**：两 idea 行 seeds=[42,43]；零方差门在 idea2 自然触发过阻断，**豁免 Decision 已记录**（`waive-zero-variance … deterministic-pipeline behaviour`）后 SUPPORTED。
+- [x] **novelty 新鲜、claim 带引证**：age 3.5h（<7d）、3 claims 全引证；如实：`priorArtDegraded=true`（无 web 工具，本地索引 3 篇）。
+- [x] **baseline-adequacy=adequate 且带引证**：verdict=adequate、evidence 5 行、cited=[fedavg,feddg,pfedhn]。
+- [x] **manuscript-review 判定已记录**：verdict=revise、11 issues（3 blocking：占位 teaser 图、基线数值格、无支撑的 competitive 断言）已列。
+- [x] **无未解析引用/无假 Figure/坐标轴可读**：main.log undefined=0、LaTeX Warning=0。部分（如实）：teaser 仍是 `\fbox` 占位图（review blocking 已点名，`paper figure` 链未跑）。
+
+### ≤10 行总结
+
+1. PASS 为主：Q0/Q1/Q2 全断言（A/B/C/D/G/H+新鲜度时钟）/Q3（E/F/消融排除/--review/日志）全部拿到**真实链路拦截证据**；F1 为受控 staged（已注明），Q1 为环境缺件修复后复跑全绿。
+2. 验收期间修 3 个真实缺陷并推送：DSW 测试前提（`b2246db`）、novelty FTS 整句 AND 零命中（`1528d42`）、novelty 契约示例缺必填字段（`681466a`）——均带回归测试。
+3. 论文 `paper/main.pdf` 5 页编译通过、review=revise（11 issues），**未达可投递最低基线**：占位图、FedDG/pFedHN 数值格空、正文 competitive 断言无数字支撑、实验跑在 synthetic 数据而非已获取的 PACS。
+4. 环境自配置能力（用户专项问题）：**依赖级=有**（agent 分类 missing-dependency→依赖推断→venv 自动安装，feddg sklearn 实测走通）；**代码级=无自动修复**（planFix 对非依赖类失败如实 `blocked-no-fix`，pfedhn 3 个代码 bug 均由验收者按有界修复自主权手修）。
+5. 最值得修：①`idea experiment` 幂等短路先于 novelty 时钟门（stale 探测需换 spec 才触发，已如实记录）；②模型输出超长截断（align-metrics/paper write 各 1 次，有界重试内成功）；③review 首跑静默落 fake harness（显式 `--harness dsh` 才是真评审）。
+6. 仍缺：FedDG/pFedHN 的 reproduce 数值、真实 PACS 数据上的实验 rerun、figure 链（占位图）、标准档多种子——均需后续工作，不粉饰。
