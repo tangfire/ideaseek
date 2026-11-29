@@ -185,3 +185,72 @@ export async function mutateJson<T>(
   }
   return payload as T;
 }
+
+/**
+ * 文件下载（HIGH_LEVEL_DESIGN §4.2）：会话在 `x-ideaseek-session` 请求头里，
+ * 网关又剥 cookie，原生 `<a href>`/`window.open` 带不了这个头——只能 fetch→blob。
+ * 文件 ≤ 7 MiB，内存中转可接受；成功方返回字节与文件名，失败沿用固定文案。
+ */
+export async function fetchBinary(path: string): Promise<{ bytes: Blob; filename: string }> {
+  let response: Response;
+  try {
+    response = await fetch(withShare(path), {
+      credentials: 'same-origin',
+      headers: { ...sessionHeaders() },
+    });
+  } catch {
+    throw new ApiError('network', MESSAGES.network);
+  }
+  if (!response.ok) {
+    const code = codeFor(response.status);
+    throw new ApiError(code, MESSAGES[code], response.status);
+  }
+  const disposition = response.headers.get('content-disposition') ?? '';
+  const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  const plain = /filename="([^"]+)"/i.exec(disposition)?.[1];
+  let filename = 'download';
+  if (utf8) {
+    try {
+      filename = decodeURIComponent(utf8);
+    } catch {
+      filename = plain ?? 'download';
+    }
+  } else if (plain) {
+    filename = plain;
+  }
+  return { bytes: await response.blob(), filename };
+}
+
+/**
+ * 文件上传：FormData 路。**不能**复用 mutateJson——它按 JSON 设置
+ * content-type，会抹掉浏览器自动生成的 multipart boundary。
+ */
+export async function uploadFile<T>(path: string, form: FormData): Promise<T> {
+  let response: Response;
+  try {
+    // content-type 故意不设：让浏览器带 boundary。
+    response = await fetch(path, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { accept: 'application/json', ...sessionHeaders() },
+      body: form,
+    });
+  } catch {
+    throw new ApiError('network', MESSAGES.network);
+  }
+  const type = response.headers.get('content-type') ?? '';
+  if (!response.ok || !type.includes('application/json')) {
+    const code = codeFor(response.status);
+    throw new ApiError(code, MESSAGES[code], response.status);
+  }
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new ApiError('invalid_response', MESSAGES.invalid_response, response.status);
+  }
+  if (!payload || typeof payload !== 'object' || (payload as { ok?: unknown }).ok !== true) {
+    throw new ApiError('invalid_response', MESSAGES.invalid_response, response.status);
+  }
+  return payload as T;
+}
