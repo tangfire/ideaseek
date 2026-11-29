@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://ideaseek.local/schema/evidence-strength-v1.json",
+  "title": "Evidence Strength v1",
+  "description": "Agent judgment: does the recorded evidence support the strength of the claims being considered? The agent weighs the analysis facts (evidenceTier tier/observedSeeds/zeroVariance/varianceUnknown/waived, coverage.missing, baseline deltas vs spread) and quotes the lines it used; a verdict with no quoted line is a guess and is refused. The platform verifies only the mechanical boundary — closed verdict enum, non-empty quoted evidence — and requires the artifact to exist before setIdeaStatus SUPPORTED (owner ruling④: existence, not verdict; the verdict stays with the researcher/agent).",
+  "type": "object",
+  "required": ["verdict", "evidence"],
+  "additionalProperties": false,
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": ["sufficient", "insufficient"],
+      "description": "sufficient only when the recorded facts support the analysis at the strength it issues; a supported verdict with unwaived zero variance is insufficient."
+    },
+    "evidence": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "items": { "type": "string", "minLength": 2, "maxLength": 400 },
+      "description": "Verbatim lines from the analysis JSON the judgment rests on, numbers exact — not a paraphrase."
+    }
+  }
+}

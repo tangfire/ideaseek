@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://ideaseek.local/schema/manuscript-review-v1.json",
+  "title": "Manuscript Review v1",
+  "description": "Optional agent review of the assembled manuscript (owner ruling: warn gate — a revise verdict never fails the compile, it travels with the issues). The judgment belongs to the agent; the platform verifies only the mechanical boundary: a closed verdict enum, issues that each name a location present in the manuscript (an issue that points nowhere is a guess and is refused), and the consistency rule that pass cannot carry blocking issues while revise requires at least one.",
+  "type": "object",
+  "required": ["verdict", "issues", "summary"],
+  "additionalProperties": false,
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": ["pass", "revise"],
+      "description": "revise when any blocking issue exists; pass otherwise."
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["severity", "detail", "location"],
+        "additionalProperties": false,
+        "properties": {
+          "severity": { "type": "string", "enum": ["blocking", "minor"] },
+          "detail": { "type": "string", "minLength": 2, "maxLength": 600 },
+          "location": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Section heading, figure id or table id from the manuscript — never invented."
+          }
+        }
+      },
+      "description": "Empty only when verdict is pass."
+    },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 600 }
+  }
+}

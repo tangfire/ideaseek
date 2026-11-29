@@ -300,6 +300,23 @@ export function registerPaperCommand(program: Command): void {
 
         // Contract gate: invalid output is a hard failure with zero writes.
         const plan = parsePaperPlanOutput(output);
+        // Claim/verdict reconciliation (mechanical): `supported` claims are
+        // only honest when some idea's recorded analysis actually says
+        // supported — the model used to declare claim status freely and the
+        // plan shipped without ever reading analysis.json.
+        const supportedClaims = plan.claimsEvidence.filter(
+          (claim) => claim.status === 'supported',
+        ).length;
+        const anyIdeaSupported = snapshot.ideas.some((idea) => idea.verdict === 'supported');
+        if (supportedClaims > 0 && !anyIdeaSupported) {
+          const detail = `plan declares ${supportedClaims} supported claim(s) but no idea analysis records verdict=supported — run: ideaseek idea analyze <ideaId> (or lower the claims to partial/unadjudicated), then rerun: ideaseek paper plan`;
+          if (opts.json) {
+            process.stdout.write(jsonLine({ ok: false, written: false, errors: [detail] }));
+          } else {
+            process.stderr.write(`paper plan refused, nothing written:\n  ✗ ${detail}\n`);
+          }
+          return 2;
+        }
         const stored: StoredPlan = {
           contract: PAPER_PLAN_SCHEMA,
           inputHash: request.inputHash,
@@ -369,8 +386,12 @@ export function registerPaperCommand(program: Command): void {
       'export recorded experiment results to reports/paper/results.json for figures and tables (deterministic, no model)',
     )
     .option('--json', 'machine-readable output')
+    .option(
+      '--include-ablations',
+      'also export ablation-control rows (excluded by default so tables cannot present controls as competing methods)',
+    )
     .action(
-      action(async (opts: { json?: boolean }) => {
+      action(async (opts: { json?: boolean; includeAblations?: boolean }) => {
         const root = await findRoot();
         const { ProjectRuntime } = await import('../workflow/runtime.js');
         const runtime = await ProjectRuntime.open({ cwd: root });
@@ -383,6 +404,8 @@ export function registerPaperCommand(program: Command): void {
               spec: (row as { spec?: unknown }).spec as never,
               result: (row as { result?: unknown }).result as never,
             })),
+            Date.now(),
+            { includeAblations: opts.includeAblations === true },
           );
           if (opts.json) {
             process.stdout.write(jsonLine({ path, rows: exported.rows.length, export: exported }));
@@ -390,7 +413,10 @@ export function registerPaperCommand(program: Command): void {
           }
           process.stdout.write(
             `results exported: ${exported.rows.length} recorded run(s) → ${path}\n` +
-              `  input hash ${exported.inputHash.slice(0, 19)}… (figures cite this)\n`,
+              `  input hash ${exported.inputHash.slice(0, 19)}… (figures cite this)\n` +
+              (exported.excludedAblations > 0
+                ? `  excluded ${exported.excludedAblations} ablation-control row(s) — rerun with --include-ablations to plot controls\n`
+                : ''),
           );
           for (const row of exported.rows.slice(0, 8)) {
             process.stdout.write(
@@ -554,6 +580,9 @@ export function registerPaperCommand(program: Command): void {
         }
 
         const figures = parsePaperFigureOutput(output, context);
+        const { figureLegibilityWarnings } = await import('../paper/figure.js');
+        const legibility = figureLegibilityWarnings(figures.figures, context.resultSpecIds);
+        for (const warning of legibility) process.stderr.write(`  ! ${warning}\n`);
         const stored: StoredFigurePlan = {
           contract: PAPER_FIGURE_SCHEMA,
           inputHash: request.inputHash,
@@ -597,6 +626,7 @@ export function registerPaperCommand(program: Command): void {
               reused: false,
               eventSeq,
               figures,
+              warnings: legibility,
               path: figurePlanPath(root),
             }),
           );
@@ -604,6 +634,7 @@ export function registerPaperCommand(program: Command): void {
           process.stdout.write(
             `figure plan written: reports/paper/figures-plan.json (${figures.figures.length} figure(s) · ${figures.format} @ ${figures.dpi} dpi, reviewer ${figures.reviewerFeedback.verdict})\n`,
           );
+          for (const warning of legibility) process.stdout.write(`  ! ${warning}\n`);
           process.stdout.write(
             `  inputHash ${stored.inputHash.slice(0, 19)}… · skill ${skill.name}@${skill.sha256.slice(0, 12)}… · harness ${runtimeKind}\n`,
           );
@@ -796,6 +827,14 @@ export function registerPaperCommand(program: Command): void {
         'cannot overrule a paper review-figure verdict)',
     )
     .option(
+      '--review',
+      'after a successful build, run the optional manuscript-review agent (warn gate: a revise verdict never fails the compile)',
+    )
+    .option(
+      '--harness <kind>',
+      'model harness for --review: fake | dsh (default: dsh when a key is configured, else fake)',
+    )
+    .option(
       '--place-figures',
       'insert LaTeX floats for figures the render records verify and the manuscript does not place',
     )
@@ -806,6 +845,8 @@ export function registerPaperCommand(program: Command): void {
           styleDir?: string;
           allowFigures?: string;
           placeFigures?: boolean;
+          review?: boolean;
+          harness?: string;
         }) => {
           const root = await findRoot();
           const { loadArisSkill } = await import('../aris/skill.js');
@@ -857,6 +898,47 @@ export function registerPaperCommand(program: Command): void {
             );
           }
 
+          // Optional manuscript review (owner ruling: 可选 warn gate): the
+          // build is a fact, the review is a judgment — a revise verdict
+          // travels as issues, never as a failed build.
+          if (opts.review && report.status === 'compiled') {
+            const kind =
+              opts.harness ??
+              process.env.IDEASEEK_ASK_HARNESS ??
+              (process.env.DEEPSEEK_API_KEY?.trim() ? 'dsh' : 'fake');
+            const { buildHarness } = await import('./shared.js');
+            const harness = buildHarness(kind);
+            await harness.initialize();
+            try {
+              const {
+                buildManuscriptReviewRequest,
+                parseManuscriptReviewOutput,
+                writeManuscriptReview,
+              } = await import('../paper/manuscript-review.js');
+              const request = await buildManuscriptReviewRequest(root);
+              const result = await harness.runTask({
+                runId: 'paper-manuscript-review',
+                taskId: 'manuscript-review',
+                profile: 'paper-planner',
+                instruction: request.instruction,
+                inputs: [{ kind: 'text', name: 'manuscript', content: request.instruction }],
+                outputSchema: request.outputSchema,
+                budget: { timeoutMs: 180_000, maxOutputTokens: 6_144 },
+                idempotencyKey: request.idempotencyKey,
+              });
+              const parsed = parseManuscriptReviewOutput(result.output);
+              await writeManuscriptReview(root, parsed, request.idempotencyKey, Date.now());
+              report.manuscriptReview = parsed;
+            } catch (error) {
+              report.manuscriptReview = null;
+              process.stderr.write(
+                `  ! manuscript review unavailable (the build stands): ${(error as Error).message.slice(0, 160)}\n`,
+              );
+            } finally {
+              await harness.shutdown().catch(() => undefined);
+            }
+          }
+
           await ensureDir(join(root, 'reports', 'paper'));
           await writeFileAtomic(
             join(root, 'reports', 'paper', 'compile-report.json'),
@@ -898,6 +980,21 @@ export function registerPaperCommand(program: Command): void {
               `compiled ${report.pdfPath} (${report.pageCount ?? '?'} page(s) · ${report.venue} · template ${report.template})\n`,
             );
             process.stdout.write(`  source: ${mainPath}\n`);
+            if (report.manuscriptReview) {
+              const review = report.manuscriptReview;
+              if (review.verdict === 'revise') {
+                process.stdout.write(
+                  `  manuscript review: REVISE (${review.issues.length} issue(s)) — warn gate, the build stands\n`,
+                );
+                for (const issue of review.issues.slice(0, 8)) {
+                  process.stdout.write(
+                    `    ! [${issue.severity}] ${issue.location}: ${issue.detail.slice(0, 160)}\n`,
+                  );
+                }
+              } else {
+                process.stdout.write('  manuscript review: pass\n');
+              }
+            }
             process.stdout.write(
               `  latexmk exit 0 · skill ${skill.name}@${skill.sha256.slice(0, 12)}…\n`,
             );
@@ -1024,6 +1121,7 @@ export function registerPaperCommand(program: Command): void {
         process.stdout.write(
           `figure render ${report.status}: ${okCount}/${report.figures.length} script(s) → ${figuresDir}\n`,
         );
+        for (const warning of report.warnings) process.stdout.write(`  ! ${warning}\n`);
         for (const figure of report.figures) {
           if (figure.ok) {
             process.stdout.write(

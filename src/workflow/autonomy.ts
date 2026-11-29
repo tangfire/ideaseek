@@ -219,7 +219,7 @@ export async function assertEffectiveAutonomy(
 }
 
 /** Audit-only actions: recorded as Decisions but not gated by checkAutonomy. */
-export type AuditAction = AutonomyAction | 'change-session-mode';
+export type AuditAction = AutonomyAction | 'change-session-mode' | 'waive-zero-variance';
 
 export interface DecisionInput {
   action: AuditAction;

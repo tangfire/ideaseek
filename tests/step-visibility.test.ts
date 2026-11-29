@@ -164,6 +164,7 @@ describe('experiment progress heartbeats → experiment_progress events', () => 
     const experiment = await runCli(dir, [
       'idea',
       'experiment',
+      '--waive-novelty', 'fixture',
       'alpha',
       '--scale',
       'smoke',
@@ -196,6 +197,7 @@ describe('experiment progress heartbeats → experiment_progress events', () => 
     const experiment = await runCli(dir, [
       'idea',
       'experiment',
+      '--waive-novelty', 'fixture',
       'alpha',
       '--scale',
       'smoke',

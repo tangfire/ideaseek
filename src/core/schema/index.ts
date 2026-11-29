@@ -32,10 +32,13 @@ import paperSlidesV1 from './schemas/paper-slides-v1.json' with { type: 'json' }
 import paperTalkV1 from './schemas/paper-talk-v1.json' with { type: 'json' };
 import protocolProposalV1 from './schemas/protocol-proposal-v1.json' with { type: 'json' };
 import comparisonMatrixProposalV1 from './schemas/comparison-matrix-proposal-v1.json' with { type: 'json' };
+import baselineAdequacyV1 from './schemas/baseline-adequacy-v1.json' with { type: 'json' };
 import comparisonMatrixV1 from './schemas/comparison-matrix-v1.json' with { type: 'json' };
 import datasetDiscoveryV1 from './schemas/dataset-discovery-v1.json' with { type: 'json' };
 import dependencyPlanV1 from './schemas/dependency-plan-v1.json' with { type: 'json' };
 import evidenceAuditV1 from './schemas/evidence-audit-v1.json' with { type: 'json' };
+import evidenceStrengthV1 from './schemas/evidence-strength-v1.json' with { type: 'json' };
+import manuscriptReviewV1 from './schemas/manuscript-review-v1.json' with { type: 'json' };
 import fairnessLockV1 from './schemas/fairness-lock-v1.json' with { type: 'json' };
 import figureRenderV1 from './schemas/figure-render-v1.json' with { type: 'json' };
 import fullPlanV1 from './schemas/full-plan-v1.json' with { type: 'json' };
@@ -122,6 +125,7 @@ const SCHEMAS = {
   'failure-classification-v1': failureClassificationV1,
   'experiment-plan-v1': experimentPlanV1,
   'ablation-plan-v1': ablationPlanV1,
+  'baseline-adequacy-v1': baselineAdequacyV1,
   'novelty-check-v1': noveltyCheckV1,
   'idea-review-v1': ideaReviewV1,
   'experiment-audit-v1': experimentAuditV1,
@@ -141,6 +145,8 @@ const SCHEMAS = {
   'dataset-discovery-v1': datasetDiscoveryV1,
   'dependency-plan-v1': dependencyPlanV1,
   'evidence-audit-v1': evidenceAuditV1,
+  'evidence-strength-v1': evidenceStrengthV1,
+  'manuscript-review-v1': manuscriptReviewV1,
   'fairness-lock-v1': fairnessLockV1,
   'figure-render-v1': figureRenderV1,
   'full-plan-v1': fullPlanV1,

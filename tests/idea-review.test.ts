@@ -127,7 +127,7 @@ describe('ideaseek idea review (ARIS auto-review-loop backend)', () => {
     const check = await runCli(project, ['idea', 'check', ideaId, '--json']);
     expect(check.code, check.stdout + check.stderr).toBe(0);
     if (withExperiment) {
-      const experiment = await runCli(project, ['idea', 'experiment', ideaId, '--json']);
+      const experiment = await runCli(project, ['idea', 'experiment', ideaId, '--json', '--waive-novelty', 'fixture']);
       expect(experiment.code, experiment.stdout + experiment.stderr).toBe(0);
     }
     return project;
@@ -209,7 +209,7 @@ describe('ideaseek idea review (ARIS auto-review-loop backend)', () => {
     expect(failing.code, failing.stdout + failing.stderr).toBe(0);
     expect((JSON.parse(failing.stdout) as ReviewPayload).passing).toBe(false);
 
-    const blocked = await runCli(project, ['idea', 'experiment', ideaId]);
+    const blocked = await runCli(project, ['idea', 'experiment', ideaId, '--waive-novelty', 'fixture']);
     expect(blocked.code, blocked.stderr).toBe(2);
     expect(blocked.stderr).toContain('independent review v1 is failing');
     expect(blocked.stderr).toContain('--waive-review');
@@ -217,6 +217,7 @@ describe('ideaseek idea review (ARIS auto-review-loop backend)', () => {
     const waived = await runCli(project, [
       'idea',
       'experiment',
+      '--waive-novelty', 'fixture',
       ideaId,
       '--waive-review',
       'weakness tracked for the quick scale',

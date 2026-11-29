@@ -128,7 +128,14 @@ describe('ideaseek idea experiment (CLI)', () => {
   it('runs a smoke experiment, records spec+result and moves to ANALYZING', async () => {
     await setupCheckedIdea();
 
-    const run = await runCli(project, ['idea', 'experiment', 'calib-reweight', '--json']);
+    const run = await runCli(project, [
+      'idea',
+      'experiment',
+      'calib-reweight',
+      '--json',
+      '--waive-novelty',
+      'fixture',
+    ]);
     expect(run.code, run.stdout + run.stderr).toBe(0);
     const payload = JSON.parse(run.stdout) as {
       specId: string;
@@ -187,10 +194,24 @@ describe('ideaseek idea experiment (CLI)', () => {
 
   it('is idempotent for an identical successful experiment', async () => {
     await setupCheckedIdea();
-    const first = await runCli(project, ['idea', 'experiment', 'calib-reweight', '--json']);
+    const first = await runCli(project, [
+      'idea',
+      'experiment',
+      'calib-reweight',
+      '--json',
+      '--waive-novelty',
+      'fixture',
+    ]);
     expect(first.code).toBe(0);
 
-    const second = await runCli(project, ['idea', 'experiment', 'calib-reweight', '--json']);
+    const second = await runCli(project, [
+      'idea',
+      'experiment',
+      'calib-reweight',
+      '--json',
+      '--waive-novelty',
+      'fixture',
+    ]);
     expect(second.code).toBe(0);
     const payload = JSON.parse(second.stdout) as {
       alreadyRecorded: boolean;
@@ -211,13 +232,26 @@ describe('ideaseek idea experiment (CLI)', () => {
     const cardPath = join(project, 'card.json');
     await writeFile(cardPath, JSON.stringify(makeCard('no-check')), 'utf8');
     await runCli(project, ['idea', 'create', 'no-check', '--from-card', cardPath]);
-    const noReport = await runCli(project, ['idea', 'experiment', 'no-check']);
+    const noReport = await runCli(project, [
+      'idea',
+      'experiment',
+      'no-check',
+      '--waive-novelty',
+      'fixture',
+    ]);
     expect(noReport.code).not.toBe(0);
     expect(noReport.stderr).toContain('idea check');
 
     // Stale report: run v1 first, then a revision invalidates the report.
     await setupCheckedIdea();
-    const first = await runCli(project, ['idea', 'experiment', 'calib-reweight', '--json']);
+    const first = await runCli(project, [
+      'idea',
+      'experiment',
+      'calib-reweight',
+      '--json',
+      '--waive-novelty',
+      'fixture',
+    ]);
     expect(first.code, first.stdout + first.stderr).toBe(0);
 
     // Walk back (ANALYZING → NEEDS_REVISION → IMPLEMENTING), revise to v2.
@@ -248,7 +282,13 @@ describe('ideaseek idea experiment (CLI)', () => {
     ]);
     expect(revised.code).toBe(0);
 
-    const stale = await runCli(project, ['idea', 'experiment', 'calib-reweight']);
+    const stale = await runCli(project, [
+      'idea',
+      'experiment',
+      'calib-reweight',
+      '--waive-novelty',
+      'fixture',
+    ]);
     expect(stale.code).not.toBe(0);
     expect(stale.stderr).toContain('stale');
 
@@ -256,7 +296,14 @@ describe('ideaseek idea experiment (CLI)', () => {
     const recheck = await runCli(project, ['idea', 'check', 'calib-reweight', '--json']);
     expect(recheck.code).toBe(0);
     expect((JSON.parse(recheck.stdout) as { status: string }).status).toBe('SMOKE_TESTED');
-    const run = await runCli(project, ['idea', 'experiment', 'calib-reweight', '--json']);
+    const run = await runCli(project, [
+      'idea',
+      'experiment',
+      'calib-reweight',
+      '--json',
+      '--waive-novelty',
+      'fixture',
+    ]);
     expect(run.code, run.stdout + run.stderr).toBe(0);
     const payload = JSON.parse(run.stdout) as { version: number };
     expect(payload.version).toBe(2); // idea-v:2 note changes the spec hash
@@ -270,6 +317,8 @@ describe('ideaseek idea experiment (CLI)', () => {
     const failed = await runCli(project, [
       'idea',
       'experiment',
+      '--waive-novelty',
+      'fixture',
       'calib-reweight',
       '--scale',
       'quick',
@@ -291,6 +340,8 @@ describe('ideaseek idea experiment (CLI)', () => {
     const retry = await runCli(project, [
       'idea',
       'experiment',
+      '--waive-novelty',
+      'fixture',
       'calib-reweight',
       '--scale',
       'quick',
@@ -319,6 +370,8 @@ describe('ideaseek idea experiment (CLI)', () => {
     const badScale = await runCli(project, [
       'idea',
       'experiment',
+      '--waive-novelty',
+      'fixture',
       'calib-reweight',
       '--scale',
       'full',
@@ -338,7 +391,13 @@ describe('ideaseek idea experiment (CLI)', () => {
       'superseded',
     ]);
     expect(rejected.code).toBe(0);
-    const afterReject = await runCli(project, ['idea', 'experiment', 'calib-reweight']);
+    const afterReject = await runCli(project, [
+      'idea',
+      'experiment',
+      'calib-reweight',
+      '--waive-novelty',
+      'fixture',
+    ]);
     expect(afterReject.code).not.toBe(0);
     expect(afterReject.stderr).toContain('REJECTED');
   }, 120_000);
@@ -350,13 +409,38 @@ describe('terminal-state experiment refusal', () => {
     // set-status NEEDS_REVISION → implement → check — a transition the
     // lifecycle table refuses (SUPPORTED has no outgoing edges), so the
     // recovery path in the error could never execute.
-    const { createWorkspace, hashIdeaSource, loadWorkspaceMeta, setIdeaStatus } = await import(
-      '../src/idea/workspace.js'
-    );
+    const { createWorkspace, hashIdeaSource, loadWorkspaceMeta, setIdeaStatus } =
+      await import('../src/idea/workspace.js');
     const { runIdeaExperiment } = await import('../src/idea/experiment.js');
     const dir = await mkdtemp(join(tmpdir(), 'idea-termhint-'));
     await createWorkspace(dir, { ideaId: 'hint-idea', card: makeCard('hint-idea') });
-    for (const to of ['IMPLEMENTING', 'SMOKE_TESTED', 'RUNNING', 'ANALYZING', 'SUPPORTED'] as const) {
+    // SUPPORTED requires a recorded analysis verdict and the evidence-
+    // strength judgment (contracts); this fixture only needs the terminal
+    // state to test the hint path.
+    await writeFile(
+      join(dir, 'ideas', 'hint-idea', 'analysis.json'),
+      JSON.stringify({ verdict: 'supported', reasons: [] }),
+      'utf8',
+    );
+    await mkdir(join(dir, 'ideas', 'hint-idea', 'experiments'), { recursive: true });
+    await writeFile(
+      join(dir, 'ideas', 'hint-idea', 'experiments', 'evidence-strength.json'),
+      JSON.stringify({
+        contract: 'evidence-strength-v1',
+        verdict: 'sufficient',
+        evidence: ['fixture'],
+        generatedAt: 1,
+        inputsHash: 'sha256:fixture',
+      }),
+      'utf8',
+    );
+    for (const to of [
+      'IMPLEMENTING',
+      'SMOKE_TESTED',
+      'RUNNING',
+      'ANALYZING',
+      'SUPPORTED',
+    ] as const) {
       await setIdeaStatus(dir, 'hint-idea', to);
     }
     const meta = await loadWorkspaceMeta(dir, 'hint-idea');

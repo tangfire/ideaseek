@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { IdeaCard } from '../src/idea/card.js';
-import { CLI_BIN, implementIdeaSmoke } from './helpers.js';
+import { CLI_BIN, implementIdeaSmoke, writeNoveltyFixture } from './helpers.js';
 
 function makeCard(ideaId: string): IdeaCard {
   return {
@@ -82,6 +82,8 @@ describe('ideaseek idea run-ready (multi-idea parallel)', () => {
     const cardPath = join(project, `${id}.json`);
     await writeFile(cardPath, JSON.stringify(makeCard(id)), 'utf8');
     expect((await runCli(project, ['idea', 'create', id, '--from-card', cardPath])).code).toBe(0);
+    // Novelty is a required judgment at experiment entry (contract).
+    await writeNoveltyFixture(project, id);
     expect((await runCli(project, ['idea', 'set-status', id, 'IMPLEMENTING'])).code).toBe(0);
     expect((await runCli(project, ['idea', 'scaffold', id])).code).toBe(0);
     // The scaffold's smoke declares itself synthetic, which `idea check`

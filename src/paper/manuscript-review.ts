@@ -1,0 +1,184 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { IdeaseekError } from '../core/errors.js';
+import { sha256Of } from '../core/hash.js';
+import { writeFileAtomic } from '../core/atomic.js';
+
+/**
+ * manuscript-review-v1 — an OPTIONAL agent review of the assembled
+ * manuscript (owner ruling: 可选, warn gate). The judgment "is this paper
+ * coherent and does every claim sit where its evidence is" belongs to an
+ * agent; the platform verifies only the mechanical boundary: a closed
+ * verdict enum and issues that name a location (a verdict whose issues
+ * point nowhere cannot be triaged). A `revise` verdict NEVER fails the
+ * compile — it travels as a warning with the issues, because the build
+ * itself is a fact and the review is a judgment.
+ *
+ * Registered as a JSON Schema (schema-registry completeness demands it).
+ */
+export const MANUSCRIPT_REVIEW_SCHEMA = 'manuscript-review-v1';
+
+export interface ManuscriptReviewIssue {
+  severity: 'blocking' | 'minor';
+  detail: string;
+  /** Section/figure/table identifier the issue points at (never invented). */
+  location: string;
+}
+
+export interface ManuscriptReviewResult {
+  contract: string;
+  verdict: 'pass' | 'revise';
+  issues: ManuscriptReviewIssue[];
+  summary: string;
+  generatedAt: number;
+  inputsHash: string;
+}
+
+export function manuscriptReviewPath(root: string): string {
+  return join(root, 'reports', 'paper', 'manuscript-review.json');
+}
+
+export const MANUSCRIPT_REVIEW_CONTRACT = [
+  `# IdeaSeek output contract (${MANUSCRIPT_REVIEW_SCHEMA})`,
+  '',
+  'You are reviewing an assembled manuscript against its own plan. Reply with',
+  'ONE JSON object and nothing else:',
+  '',
+  '{"verdict": "pass" | "revise",',
+  ' "issues": [{"severity": "blocking" | "minor", "detail": "...", "location": "<section id, figure id or table id from the manuscript>"}],',
+  ' "summary": "..."}',
+  '',
+  'Rules:',
+  '- verdict is "revise" when any blocking issue exists; "pass" otherwise.',
+  '- Every issue MUST carry a location that appears in the provided manuscript',
+  '  (section heading, figure/table id) — an issue that points nowhere is a',
+  '  guess and will be refused.',
+  '- Check: claims sit next to the evidence that supports them; tables and',
+  '  figures named in the text exist; the evidence-tier statement matches the',
+  '  recorded scale when present; no unresolved placeholder text.',
+  '- issues may be empty ONLY when verdict is "pass".',
+  '- summary: 1-3 honest sentences.',
+  '- No prose, no markdown fence, no commentary outside the JSON object.',
+].join('\n');
+
+export async function buildManuscriptReviewRequest(root: string): Promise<{
+  instruction: string;
+  outputSchema: string;
+  idempotencyKey: string;
+}> {
+  let manuscriptJson = '(no stored manuscript — run: ideaseek paper write)';
+  try {
+    manuscriptJson = await readFile(join(root, 'reports', 'paper', 'manuscript.json'), 'utf8');
+  } catch {
+    // honest absence above
+  }
+  let mainText = '(no assembled main.tex yet)';
+  try {
+    mainText = await readFile(join(root, 'paper', 'main.tex'), 'utf8');
+  } catch {
+    // honest absence above
+  }
+  const instruction = [
+    '## Stored manuscript (JSON: sections, claims, bibliography)',
+    manuscriptJson,
+    '',
+    '## Assembled LaTeX (the text the PDF will show)',
+    mainText,
+    '',
+    MANUSCRIPT_REVIEW_CONTRACT,
+  ].join('\n');
+  return {
+    instruction,
+    outputSchema: MANUSCRIPT_REVIEW_SCHEMA,
+    idempotencyKey: `manuscript-review:${sha256Of(instruction)}`,
+  };
+}
+
+/** Structural validation — issues without a location are guesses, refused. */
+export function parseManuscriptReviewOutput(
+  output: string,
+): Omit<ManuscriptReviewResult, 'contract' | 'generatedAt' | 'inputsHash'> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(output);
+  } catch (error) {
+    throw new IdeaseekError(
+      'PARSE_FAILED',
+      `manuscript-review output is not valid JSON: ${(error as Error).message}`,
+    );
+  }
+  const record = parsed as Record<string, unknown>;
+  if (record.verdict !== 'pass' && record.verdict !== 'revise') {
+    throw new IdeaseekError('PARSE_FAILED', 'manuscript-review verdict must be pass | revise');
+  }
+  if (!Array.isArray(record.issues)) {
+    throw new IdeaseekError('PARSE_FAILED', 'manuscript-review issues must be an array');
+  }
+  const issues: ManuscriptReviewIssue[] = [];
+  for (const raw of record.issues as unknown[]) {
+    const issue = raw as Record<string, unknown>;
+    if (
+      !issue ||
+      (issue.severity !== 'blocking' && issue.severity !== 'minor') ||
+      typeof issue.detail !== 'string' ||
+      !issue.detail.trim() ||
+      typeof issue.location !== 'string' ||
+      !issue.location.trim()
+    ) {
+      throw new IdeaseekError(
+        'PARSE_FAILED',
+        'each manuscript-review issue needs severity (blocking|minor), a non-empty detail and a non-empty location — an issue that points nowhere is a guess',
+      );
+    }
+    issues.push({
+      severity: issue.severity,
+      detail: String(issue.detail),
+      location: String(issue.location),
+    });
+  }
+  if (record.verdict === 'revise' && issues.length === 0) {
+    throw new IdeaseekError('PARSE_FAILED', 'verdict revise requires at least one issue');
+  }
+  if (record.verdict === 'pass' && issues.some((issue) => issue.severity === 'blocking')) {
+    throw new IdeaseekError(
+      'PARSE_FAILED',
+      'verdict pass cannot carry blocking issues — decide again',
+    );
+  }
+  if (typeof record.summary !== 'string' || !record.summary.trim()) {
+    throw new IdeaseekError('PARSE_FAILED', 'manuscript-review summary must be non-empty');
+  }
+  return {
+    verdict: record.verdict,
+    issues,
+    summary: String(record.summary),
+  };
+}
+
+export async function readManuscriptReview(root: string): Promise<ManuscriptReviewResult | null> {
+  try {
+    const report = JSON.parse(
+      await readFile(manuscriptReviewPath(root), 'utf8'),
+    ) as ManuscriptReviewResult;
+    return report.contract === MANUSCRIPT_REVIEW_SCHEMA ? report : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeManuscriptReview(
+  root: string,
+  report: Omit<ManuscriptReviewResult, 'contract' | 'generatedAt' | 'inputsHash'>,
+  inputsHash: string,
+  now: number,
+): Promise<string> {
+  const path = manuscriptReviewPath(root);
+  const full: ManuscriptReviewResult = {
+    contract: MANUSCRIPT_REVIEW_SCHEMA,
+    ...report,
+    generatedAt: now,
+    inputsHash,
+  };
+  await writeFileAtomic(path, `${JSON.stringify(full, null, 2)}\n`);
+  return path;
+}

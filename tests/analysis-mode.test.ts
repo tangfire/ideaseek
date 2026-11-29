@@ -202,7 +202,7 @@ describe('ask in analysis mode (deterministic assessment flow)', () => {
     expect(scaffold.code).toBe(2);
     expect(scaffold.stderr).toContain('analysis mode');
 
-    const experiment = await runCli(dir, ['idea', 'experiment', 'alpha']);
+    const experiment = await runCli(dir, ['idea', 'experiment', 'alpha', '--waive-novelty', 'fixture']);
     expect(experiment.code).toBe(2);
     expect(experiment.stderr).toContain('analysis mode');
 

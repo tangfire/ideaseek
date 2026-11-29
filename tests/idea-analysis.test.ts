@@ -377,7 +377,7 @@ describe('ideaseek idea ablate + analyze (CLI)', () => {
     await implementIdeaSmoke(project, id, 'rare-class recall');
     const check = await runCli(project, ['idea', 'check', id, '--json']);
     expect(check.code, check.stdout + check.stderr).toBe(0);
-    const exp = await runCli(project, ['idea', 'experiment', id, '--json']);
+    const exp = await runCli(project, ['idea', 'experiment', id, '--json', '--waive-novelty', 'fixture']);
     expect(exp.code, exp.stdout + exp.stderr).toBe(0);
     expect((JSON.parse(exp.stdout) as { statusAfter: string }).statusAfter).toBe('ANALYZING');
   }
@@ -523,7 +523,7 @@ describe('ideaseek idea ablate + analyze (CLI)', () => {
       ).code,
     ).toBe(0);
     expect((await runCli(project, ['idea', 'check', 'calib-reweight'])).code).toBe(0);
-    const exp = await runCli(project, ['idea', 'experiment', 'calib-reweight', '--json']);
+    const exp = await runCli(project, ['idea', 'experiment', 'calib-reweight', '--json', '--waive-novelty', 'fixture']);
     expect(exp.code, exp.stdout + exp.stderr).toBe(0);
     expect((JSON.parse(exp.stdout) as { version: number }).version).toBe(2);
     expect((await runCli(project, ['idea', 'analyze', 'calib-reweight'])).code).toBe(0);
@@ -578,6 +578,7 @@ describe('ideaseek idea ablate + analyze (CLI)', () => {
     const quick = await runCli(project, [
       'idea',
       'experiment',
+      '--waive-novelty', 'fixture',
       'calib-reweight',
       '--scale',
       'quick',
@@ -727,4 +728,55 @@ describe('advanceAnalysisPhase (the platform records what it is doing, not what 
       (await setIdeaStatus(project, id, 'INVALID_RUN', 'deterministic ladder proved it')).status,
     ).toBe('INVALID_RUN');
   }, 120_000);
+});
+
+describe('zero variance gates the supported verdict (evidence-tier-v1)', () => {
+  const supportedInput = (overrides: Partial<AnalysisInput> = {}): AnalysisInput =>
+    baseInput({
+      ablations: [
+        {
+          ablationId: 'w-o-calibration-probe',
+          label: 'w/o calibration probe',
+          removeComponent: 'calibration probe',
+          spec: spec({ specId: 'idea-x-abl-w-o-calibration-probe' }),
+          result: result({ metrics: [{ name: 'rare-class recall', value: 0.4 }] }),
+        },
+      ],
+      ...overrides,
+    });
+
+  it('identical values under declared seeds block supported until waived', () => {
+    const blocked = analyzeIdea(supportedInput({ zeroVariance: true, observedSeeds: 2 }));
+    expect(blocked.verdict).toBe('inconclusive');
+    expect(blocked.coverage.missing.join(' ')).toContain('zero variance');
+    expect(blocked.evidenceTier).toMatchObject({
+      contract: 'evidence-tier-v1',
+      zeroVariance: true,
+      waived: false,
+      observedSeeds: 2,
+    });
+
+    const waived = analyzeIdea(
+      supportedInput({ zeroVariance: true, observedSeeds: 2, zeroVarianceWaived: true }),
+    );
+    expect(waived.verdict).toBe('supported');
+    expect(waived.coverage.missing.join(' ')).not.toContain('zero variance');
+    expect(waived.evidenceTier).toMatchObject({ zeroVariance: true, waived: true });
+  });
+
+  it('reports varianceUnknown as a fact without blocking (judgment belongs to the agent)', () => {
+    const analysis = analyzeIdea(supportedInput({ varianceUnknown: true, observedSeeds: 2 }));
+    expect(analysis.verdict).toBe('supported');
+    expect(analysis.evidenceTier?.varianceUnknown).toBe(true);
+  });
+
+  it('derives the tier label from the scales actually run', () => {
+    expect(analyzeIdea(supportedInput({ scalesRun: ['smoke', 'quick'] })).evidenceTier?.tier).toBe(
+      'quick',
+    );
+    expect(
+      analyzeIdea(supportedInput({ scalesRun: ['smoke', 'quick', 'standard'] })).evidenceTier?.tier,
+    ).toBe('standard');
+    expect(analyzeIdea(supportedInput({ scalesRun: ['smoke'] })).evidenceTier?.tier).toBe('smoke');
+  });
 });

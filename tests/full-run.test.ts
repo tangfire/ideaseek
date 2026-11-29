@@ -258,7 +258,7 @@ async function setupApprovedFullProject(dir: string): Promise<void> {
   await writeFile(trainPath, JSON.stringify(train), 'utf8');
   expect((await runCli(dir, ['idea', 'check', 'alpha'])).code).toBe(0);
   expect(
-    (await runCli(dir, ['idea', 'experiment', 'alpha', '--scale', 'smoke', '--json'])).code,
+    (await runCli(dir, ['idea', 'experiment', 'alpha', '--scale', 'smoke', '--json', '--waive-novelty', 'fixture'])).code,
   ).toBe(0);
   expect(
     (
@@ -274,13 +274,22 @@ async function setupApprovedFullProject(dir: string): Promise<void> {
   ).toBe(0);
   expect((await runCli(dir, ['idea', 'set-status', 'alpha', 'IMPLEMENTING'])).code).toBe(0);
   expect((await runCli(dir, ['idea', 'check', 'alpha'])).code).toBe(0);
-  const quick = await runCli(dir, ['idea', 'experiment', 'alpha', '--scale', 'quick', '--json']);
+  const quick = await runCli(dir, ['idea', 'experiment', 'alpha', '--scale', 'quick', '--json', '--waive-novelty', 'fixture']);
   expect(quick.code, quick.stdout + quick.stderr).toBe(0);
 
   await seedBaseline(dir, 'base-fedavg', 'scale:smoke');
   await seedBaseline(dir, 'repro-fedavg-quick', 'scale:quick');
 
-  const analyze = await runCli(dir, ['idea', 'analyze', 'alpha', '--json']);
+  // The fake harness is deterministic across scales: identical values are
+  // the zero-variance collapse the gate flags — waive through the audited
+  // flag so this fixture exercises the Decision path too.
+  const analyze = await runCli(dir, [
+    'idea',
+    'analyze',
+    'alpha',
+    '--waive-zero-variance',
+    '--json',
+  ]);
   expect(analyze.code, analyze.stdout + analyze.stderr).toBe(0);
   const analysis = JSON.parse(analyze.stdout) as { analysis: { verdict: string } };
   expect(analysis.analysis.verdict, analyze.stdout).toBe('supported');

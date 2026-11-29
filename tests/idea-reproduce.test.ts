@@ -140,7 +140,7 @@ describe('ideaseek idea reproduce', () => {
   }
 
   async function record(id: string): Promise<void> {
-    const run = await runCli(project, ['idea', 'experiment', id, '--json']);
+    const run = await runCli(project, ['idea', 'experiment', id, '--json', '--waive-novelty', 'fixture']);
     expect(run.code, run.stdout + run.stderr).toBe(0);
   }
 

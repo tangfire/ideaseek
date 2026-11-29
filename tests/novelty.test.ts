@@ -300,6 +300,7 @@ describe('ideaseek idea novelty (ARIS novelty-check backend)', () => {
       'utf8',
     );
 
+    // No waiver here: this case exists to prove the ABANDON block fires.
     const blocked = await runCli(project, ['idea', 'experiment', ideaId]);
     expect(blocked.code).toBe(2);
     expect(blocked.stderr).toContain('ABANDON');
@@ -321,7 +322,11 @@ describe('ideaseek idea novelty (ARIS novelty-check backend)', () => {
     expect(events.stdout).toContain('delta still defensible');
   }, 300_000);
 
-  it('stale novelty reports neither block nor annotate', async () => {
+  it('a stale novelty report blocks until refreshed or waived', async () => {
+    // Contract change: stale used to be a silent no-op ("neither block nor
+    // annotate"), so a card bump left the experiment running on a prior-art
+    // judgment nobody had re-made. Stale is now the same as missing: unchecked
+    // may not proceed, and the message names both exits.
     const project = await setupCheckedIdea();
     await writeFile(
       noveltyFile(project),
@@ -345,8 +350,9 @@ describe('ideaseek idea novelty (ARIS novelty-check backend)', () => {
       'utf8',
     );
     const experiment = await runCli(project, ['idea', 'experiment', ideaId, '--json']);
-    expect(experiment.code, experiment.stdout + experiment.stderr).toBe(0);
-    expect((JSON.parse(experiment.stdout) as { waiverSeq: number | null }).waiverSeq).toBeNull();
+    expect(experiment.code).toBe(2);
+    expect(experiment.stderr).toContain('no current novelty report');
+    expect(experiment.stderr).toContain('--waive-novelty');
   }, 300_000);
 
   it('reuses an identical report and maps quota blocks to exit 2', async () => {

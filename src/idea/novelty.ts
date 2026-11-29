@@ -327,8 +327,23 @@ export function assertNoveltyClear(
   expected: { ideaId: string; cardVersion: number },
   opts: { waiveNovelty?: string } = {},
 ): { applied: boolean; waived: boolean } {
-  if (!report || report.cardVersion !== expected.cardVersion)
-    return { applied: false, waived: false };
+  if (!report || report.cardVersion !== expected.cardVersion) {
+    // Missing or stale = unchecked, and unchecked used to pass silently —
+    // the experiment ran on an idea whose prior-art status nobody had ever
+    // judged. The report is an agent artifact; the platform's job is to
+    // insist that it exists and is current (stale.ts surfaces freshness,
+    // this gate enforces it at the write point).
+    if (opts.waiveNovelty && opts.waiveNovelty.trim()) {
+      return { applied: false, waived: true };
+    }
+    throw new IdeaseekError(
+      'USER_INPUT_REQUIRED',
+      `no current novelty report for ${expected.ideaId} (card v${expected.cardVersion}) — ` +
+        `run: ideaseek idea novelty ${expected.ideaId}, or waive with an audited reason: ` +
+        `ideaseek idea experiment ${expected.ideaId} --waive-novelty "<reason>"`,
+      { ideaId: expected.ideaId, cardVersion: expected.cardVersion },
+    );
+  }
   if (report.verdict !== 'ABANDON') return { applied: true, waived: false };
   if (opts.waiveNovelty && opts.waiveNovelty.trim()) return { applied: true, waived: true };
   throw new IdeaseekError(

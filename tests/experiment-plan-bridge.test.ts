@@ -10,7 +10,13 @@ import type { IdeaCard } from '../src/idea/card.js';
 import { buildHandlers } from '../src/commands/shared.js';
 import { FakeWorker } from '../src/worker/worker.js';
 import { runExperimentBridge } from '../src/experiment/bridge.js';
-import { CLI_BIN, implementIdeaSmoke, makeProjectDir, openRuntime } from './helpers.js';
+import {
+  CLI_BIN,
+  implementIdeaSmoke,
+  makeProjectDir,
+  openRuntime,
+  writeNoveltyFixture,
+} from './helpers.js';
 
 /**
  * Phase 4.5 capability 2 conformance (docs/ARIS_AUDIT §conformance 必测路径):
@@ -190,10 +196,26 @@ describe('ARIS experiment-plan / experiment-bridge conformance (Phase 4.5)', () 
   let dir: string;
 
   /** create → IMPLEMENTING → scaffold → check (passes → SMOKE_TESTED). */
+  async function registerPassingBaseline(methodId = 'fedavg'): Promise<void> {
+    // The comparison gate refuses an empty set (contract): the bridge needs
+    // a registered baseline that is runnable. Walk it to smoke-tested (the
+    // chain comparison.test proves legal) so the bridge tests exercise the
+    // bridge, not the empty gate.
+    expect((await runCli(dir, ['comparison', 'register', methodId, '--json'])).code).toBe(0);
+    for (const status of ['accepted', 'source-resolved', 'implemented', 'smoke-tested']) {
+      const step = await runCli(dir, ['comparison', 'set-status', methodId, status, '--json']);
+      expect(step.code, `${status}: ${step.stderr}`).toBe(0);
+    }
+  }
+
   async function setupCheckedIdea(id = 'calib-reweight'): Promise<void> {
     const cardPath = join(dir, 'card.json');
     await writeFile(cardPath, JSON.stringify(makeCard(id), null, 2), 'utf8');
     expect((await runCli(dir, ['idea', 'create', id, '--from-card', cardPath])).code).toBe(0);
+    // The experiment entry blocks missing/stale novelty (contract); this
+    // fixture declares the judgment so the bridge is what gets tested.
+    await writeNoveltyFixture(dir, id);
+    await registerPassingBaseline();
     expect((await runCli(dir, ['idea', 'set-status', id, 'IMPLEMENTING'])).code).toBe(0);
     expect((await runCli(dir, ['idea', 'scaffold', id])).code).toBe(0);
     // A passed check needs code that computes something: the scaffold's own
@@ -441,6 +463,9 @@ describe('ARIS experiment-plan / experiment-bridge conformance (Phase 4.5)', () 
     const cardPath = join(dir, 'card.json');
     await writeFile(cardPath, JSON.stringify(makeCard(id), null, 2), 'utf8');
     expect((await runCli(dir, ['idea', 'create', id, '--from-card', cardPath])).code).toBe(0);
+    // The experiment entry blocks missing/stale novelty (contract); this
+    // fixture declares the judgment so the bridge is what gets tested.
+    await writeNoveltyFixture(dir, id);
 
     const harness = new FakeHarnessAdapter({ latencyMs: 800 });
     await harness.initialize();
@@ -523,6 +548,10 @@ describe('ARIS experiment-plan / experiment-bridge conformance (Phase 4.5)', () 
     const cardPath = join(dir, 'card.json');
     await writeFile(cardPath, JSON.stringify(makeCard(id), null, 2), 'utf8');
     expect((await runCli(dir, ['idea', 'create', id, '--from-card', cardPath])).code).toBe(0);
+    // The experiment entry blocks missing/stale novelty (contract); this
+    // fixture declares the judgment so the bridge is what gets tested.
+    await writeNoveltyFixture(dir, id);
+    await registerPassingBaseline();
     expect((await runCli(dir, ['idea', 'set-status', id, 'IMPLEMENTING'])).code).toBe(0);
     expect((await runCli(dir, ['idea', 'scaffold', id])).code).toBe(0);
 
@@ -719,6 +748,9 @@ if __name__ == "__main__":
       '--json',
     ]);
     expect(revised.code).toBe(0);
+    // Card v2 makes the v1 novelty report stale — refresh it so the plan
+    // staleness, not the novelty gate, is what this test observes.
+    await writeNoveltyFixture(dir, 'calib-reweight', 2);
 
     const stale = await runCli(dir, ['experiment', 'bridge', 'calib-reweight', '--json']);
     expect(stale.code).not.toBe(0);
@@ -747,6 +779,10 @@ if __name__ == "__main__":
     const cardPath = join(dir, 'card.json');
     await writeFile(cardPath, JSON.stringify(makeCard(id), null, 2), 'utf8');
     expect((await runCli(dir, ['idea', 'create', id, '--from-card', cardPath])).code).toBe(0);
+    // The experiment entry blocks missing/stale novelty (contract); this
+    // fixture declares the judgment so the bridge is what gets tested.
+    await writeNoveltyFixture(dir, id);
+    await registerPassingBaseline();
     expect((await runCli(dir, ['idea', 'scaffold', id])).code).toBe(0);
     expect((await plan(id)).code).toBe(0);
 

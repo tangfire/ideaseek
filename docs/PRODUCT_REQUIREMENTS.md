@@ -38,6 +38,7 @@
 - 每个结论可跳到证据片段、数据 snapshot、切片、代码 commit、环境、run 和日志。
 - `handoff` 包含全量实验配置、split manifest、环境锁文件、运行命令、数据准备说明、资源估算和已知风险。
 - Full Research 必须形成有证据的 comparison matrix：覆盖与研究问题相关的经典/近期强基线/最近邻/benchmark 方法；逐项区分 required、reference-only、excluded、blocked，附论文证据、目标 venue/子领域依据、代码来源、许可证、实现差异和复现状态。最终 required 清单由研究者确认，不能只由模型静默决定。
+- 成稿（`paper compile`）前必须满足可机器核验的证据边界：① 有 ≥quick 档的 own-method 实验证据（smoke-only 拒绝编译；quick-only 必须在手稿中携带 `Evidence tier:` 档位声明）；② 存在 `baseline-adequacy-v1` 判定且 verdict=adequate（由 `ideaseek comparison assess` 的 agent 依据注册表/协议/论文出具，缺或 inadequate 拒绝编译；实验阶段仅警告）；③ 编译日志无未解析引用/引文、figure float 必须真实包含渲染产物。判断质量（新意/基线是否已发表/证据强度）归 agent 判定产物（novelty-check、baseline-adequacy-v1、evidence-strength-v1、idea review 量规），平台只强制"产物存在且当前"——缺 novelty 报告阻断实验入口（`--waive-novelty` 审计豁免），`set-status SUPPORTED` 要求 analysis verdict 与 evidence-strength 产物同时在场，声明 seeds≥2 却产出逐位相同结果（零方差）阻断 supported（`--waive-zero-variance` 记录 Decision 豁免）。
 - 有可信官方/作者仓库时，核验来源、commit、license 后隔离导入并复现；无可用代码时才按论文重实现，标记 `paper-reimplementation — NOT official code`，并记录假设、缺失细节和置信度。
 - 全量 comparison 与 IdeaSeek 方法尽可能使用同一数据/split、指标、模型选择与调参预算、seed/repeats 和资源规则；无法统一的部分必须记录 deviation。文献原报告数字与本地复现实验结果分开呈现。
 - 支持用户指定 CCF A/B 或其他目标 venue 作为规划背景，并以近期相关论文/正式要求产生可追溯检查项；不承诺录用，也不以 venue 名称替代科研审查。

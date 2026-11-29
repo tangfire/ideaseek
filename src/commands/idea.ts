@@ -3487,12 +3487,22 @@ export function registerIdeaCommand(program: Command): void {
       're-ask the direction audit even when this exact protocol was already audited',
       false,
     )
+    .option(
+      '--waive-zero-variance',
+      'acknowledge identical metric values under declared seeds (records a Decision; use only when the pipeline is genuinely deterministic)',
+      false,
+    )
     .option('--json', 'machine-readable output')
     .action(
       action(
         async (
           ideaId: string,
-          opts: { harness?: string; json?: boolean; forceDirections?: boolean },
+          opts: {
+            harness?: string;
+            json?: boolean;
+            forceDirections?: boolean;
+            waiveZeroVariance?: boolean;
+          },
         ) => {
           const root = await openRoot();
           const { ProjectRuntime } = await import('../workflow/runtime.js');
@@ -3519,7 +3529,59 @@ export function registerIdeaCommand(program: Command): void {
               runtime.db,
               declaredMetricNames,
               declaredMetrics,
+              { zeroVarianceWaived: opts.waiveZeroVariance === true },
             );
+            if (opts.waiveZeroVariance === true && analysis.evidenceTier?.zeroVariance) {
+              // The waiver is an audited decision, not a silent flag flip.
+              const { parseAutonomyMode, recordDecision } = await import('../workflow/autonomy.js');
+              const autonomy = parseAutonomyMode(runtime.config.policy.autonomyMode);
+              await recordDecision(runtime.db, runtime.project.id, {
+                action: 'waive-zero-variance',
+                target: ideaId,
+                mode: autonomy,
+                reason:
+                  'zero variance acknowledged via --waive-zero-variance: identical metric values under declared seeds accepted as deterministic-pipeline behaviour',
+              });
+            }
+
+            // Evidence-strength judgment (owner ruling④): set-status
+            // SUPPORTED requires this artifact, so the Result Analyst records
+            // it whenever a harness exists — fake included, so deterministic
+            // fixtures get a deterministic judgment too.
+            if (runtime.harness) {
+              const strength = await import('../idea/evidence-strength.js');
+              const strengthRequest = strength.buildEvidenceStrengthRequest(
+                JSON.stringify(analysis, null, 2),
+              );
+              try {
+                const strengthResult = await runtime.harness.runTask({
+                  runId: 'idea-evidence-strength',
+                  taskId: `evidence-strength-${ideaId}`,
+                  profile: 'demo',
+                  instruction: strengthRequest.instruction,
+                  inputs: [
+                    { kind: 'text', name: 'analysis', content: strengthRequest.instruction },
+                  ],
+                  outputSchema: strengthRequest.outputSchema,
+                  budget: { timeoutMs: 120_000, maxOutputTokens: 2_500 },
+                  idempotencyKey: strengthRequest.idempotencyKey,
+                });
+                const parsedStrength = strength.parseEvidenceStrengthOutput(strengthResult.output);
+                await strength.writeEvidenceStrength(
+                  root,
+                  ideaId,
+                  parsedStrength,
+                  strengthRequest.idempotencyKey,
+                  Date.now(),
+                );
+              } catch (error) {
+                // Degrade honestly: no artifact → set-status refuses with the
+                // rerun command; never fabricate a judgment.
+                process.stderr.write(
+                  `  · evidence-strength judgment unavailable: ${(error as Error).message.slice(0, 160)}\n`,
+                );
+              }
+            }
 
             // The comparability of the numbers is a judgement, so it is asked of
             // an agent working from the vendored ARIS analyze-results skill; the

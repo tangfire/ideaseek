@@ -20,7 +20,13 @@ import type { ProjectRuntime } from '../workflow/runtime.js';
 export type ReviewKind = 'idea-review' | 'experiment-audit';
 
 export type ReviewInputKind =
-  'ideacard' | 'papercard' | 'experiment-report' | 'run-result' | 'handoff';
+  | 'ideacard'
+  | 'papercard'
+  | 'experiment-report'
+  | 'run-result'
+  | 'handoff'
+  | 'novelty'
+  | 'comparisons';
 
 export interface ReviewInput {
   kind: ReviewInputKind;
@@ -48,7 +54,18 @@ export interface CollectedReviewInputs {
 
 /** Which artifact kinds each review scope judges. */
 const INPUT_KINDS_BY_REVIEW: Record<ReviewKind, readonly ReviewInputKind[]> = {
-  'idea-review': ['ideacard', 'papercard', 'experiment-report', 'run-result', 'handoff'],
+  'idea-review': [
+    'ideacard',
+    'papercard',
+    'experiment-report',
+    'run-result',
+    'handoff',
+    // The reviewer used to judge novelty and baseline strength with neither
+    // the novelty report nor the comparison registry in front of it — the
+    // rubric asked for judgments the context could not support.
+    'novelty',
+    'comparisons',
+  ],
   'experiment-audit': ['ideacard', 'experiment-report', 'run-result', 'handoff'],
 };
 
@@ -128,6 +145,54 @@ export async function collectReviewInputs(
       sha256: sha256Of(cardText),
       content: cardText,
     });
+  }
+
+  // Novelty report (or its honest absence): the reviewer must see whether
+  // prior art was ever judged, not infer it from silence.
+  if (wanted.has('novelty')) {
+    const noveltyPath = join(root, 'ideas', ideaId, 'novelty.json');
+    const noveltyText = await readIfExists(noveltyPath);
+    if (noveltyText !== null) {
+      inputs.push({
+        kind: 'novelty',
+        ref: posixRel(root, noveltyPath),
+        sha256: sha256Of(noveltyText),
+        content: noveltyText,
+      });
+    } else {
+      unavailable.push(`ideas/${ideaId}/novelty.json (no novelty report yet)`);
+    }
+  }
+
+  // The comparison method registry — which baselines exist, their status and
+  // claimed provenance (official-code vs asserted). An empty registry travels
+  // as "[]" on purpose: "no comparisons at all" is itself a fact to judge.
+  if (wanted.has('comparisons')) {
+    try {
+      const methods = await runtime.db.listComparisons({});
+      const content = JSON.stringify(
+        methods.map((doc) => ({
+          methodId: doc.methodId,
+          status: doc.status,
+          required: doc.required,
+          sourceKind: (doc.record as { sourceKind?: unknown } | undefined)?.sourceKind ?? null,
+          aliases:
+            (doc.record as { aliases?: unknown } | undefined)?.aliases !== undefined
+              ? (doc.record as { aliases?: unknown }).aliases
+              : null,
+        })),
+        null,
+        2,
+      );
+      inputs.push({
+        kind: 'comparisons',
+        ref: 'registry:comparisons',
+        sha256: sha256Of(content),
+        content,
+      });
+    } catch {
+      unavailable.push('comparison registry (unreadable)');
+    }
   }
 
   const target: ReviewTarget = { kind: 'idea', ideaId, cardVersion };

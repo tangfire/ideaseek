@@ -799,7 +799,7 @@ async function setupApprovedProject(dir: string): Promise<SetupFacts> {
 
   // 7. two scales (the coverage ladder needs smoke AND quick) walking the idea
   //    back through NEEDS_REVISION → IMPLEMENTING → check between them.
-  const smokeRun = await runCli(dir, ['idea', 'experiment', IDEA, '--scale', 'smoke', '--json']);
+  const smokeRun = await runCli(dir, ['idea', 'experiment', IDEA, '--scale', 'smoke', '--json', '--waive-novelty', 'fixture']);
   expect(smokeRun.code, smokeRun.stdout + smokeRun.stderr).toBe(0);
   expect(
     (await runCli(dir, ['idea', 'set-status', IDEA, 'NEEDS_REVISION', '--reason', 'second scale']))
@@ -807,7 +807,7 @@ async function setupApprovedProject(dir: string): Promise<SetupFacts> {
   ).toBe(0);
   expect((await runCli(dir, ['idea', 'set-status', IDEA, 'IMPLEMENTING'])).code).toBe(0);
   expect((await runCli(dir, ['idea', 'check', IDEA, '--json'])).code).toBe(0);
-  const quickRun = await runCli(dir, ['idea', 'experiment', IDEA, '--scale', 'quick', '--json']);
+  const quickRun = await runCli(dir, ['idea', 'experiment', IDEA, '--scale', 'quick', '--json', '--waive-novelty', 'fixture']);
   expect(quickRun.code, quickRun.stdout + quickRun.stderr).toBe(0);
 
   const quickDoc = await showExperiment(dir, `idea-${IDEA}`);

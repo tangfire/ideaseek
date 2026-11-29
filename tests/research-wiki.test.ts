@@ -133,7 +133,7 @@ describe('ideaseek wiki (ARIS research-wiki backend)', () => {
       '--json',
     ]);
     expect(plan.code, plan.stderr).toBe(0);
-    const experiment = await runCli(project, ['idea', 'experiment', ideaId, '--json']);
+    const experiment = await runCli(project, ['idea', 'experiment', ideaId, '--json', '--waive-novelty', 'fixture']);
     expect(experiment.code, experiment.stdout + experiment.stderr).toBe(0);
 
     // One indexed paper for the paper node type.

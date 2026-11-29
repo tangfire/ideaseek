@@ -311,7 +311,7 @@ describe('checkpoint-aware experiment runs (CLI)', () => {
     expect(check.code, check.stdout + check.stderr).toBe(0);
 
     // Experiment run: entry saves a checkpoint then crashes.
-    const failed = await runCli(project, ['idea', 'experiment', 'ck-idea', '--json']);
+    const failed = await runCli(project, ['idea', 'experiment', 'ck-idea', '--json', '--waive-novelty', 'fixture']);
     expect(failed.code).toBe(1);
     const progressPath = join(worktree, 'experiments', 'progress-idea-ck-idea.json');
     const progress = JSON.parse(await readFile(progressPath, 'utf8')) as {
@@ -337,7 +337,7 @@ describe('checkpoint-aware experiment runs (CLI)', () => {
     expect(argvLog).toContain('--checkpoint-every 5');
 
     // Resume: compatible checkpoint → --resume-from appended, run succeeds.
-    const resumed = await runCli(project, ['idea', 'experiment', 'ck-idea', '--resume', '--json']);
+    const resumed = await runCli(project, ['idea', 'experiment', 'ck-idea', '--resume', '--json', '--waive-novelty', 'fixture']);
     expect(resumed.code, resumed.stdout + resumed.stderr).toBe(0);
     const resumePayload = JSON.parse(resumed.stdout) as {
       resultStatus: string;
@@ -383,6 +383,7 @@ print(json.dumps({"metrics": {"accuracy": 0.5}}))
     const timedOut = await runCli(project, [
       'idea',
       'experiment',
+      '--waive-novelty', 'fixture',
       'tl-idea',
       '--timeout',
       '300',
@@ -400,7 +401,7 @@ print(json.dumps({"metrics": {"accuracy": 0.5}}))
     expect(progress.checkpoints).toEqual([]);
 
     // --resume must refuse: there is nothing to resume from.
-    const resume = await runCli(project, ['idea', 'experiment', 'tl-idea', '--resume']);
+    const resume = await runCli(project, ['idea', 'experiment', 'tl-idea', '--resume', '--waive-novelty', 'fixture']);
     expect(resume.code).not.toBe(0);
     expect(resume.stderr).toContain('task-level recovery');
     expect(resume.stderr).toContain('WITHOUT --resume');

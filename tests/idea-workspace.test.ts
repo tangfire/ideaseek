@@ -147,7 +147,35 @@ describe('terminal reopen via revision', () => {
     // ("a new version … starts at PROPOSED"); the code must implement it.
     const dir = await mkdtemp(join(tmpdir(), 'idea-reopen-'));
     await createWorkspace(dir, { ideaId: 'reopen-idea', card: makeCard('reopen-idea') });
-    for (const to of ['IMPLEMENTING', 'SMOKE_TESTED', 'RUNNING', 'ANALYZING', 'SUPPORTED'] as const) {
+    for (const to of [
+      'IMPLEMENTING',
+      'SMOKE_TESTED',
+      'RUNNING',
+      'ANALYZING',
+      'SUPPORTED',
+    ] as const) {
+      if (to === 'SUPPORTED') {
+        // SUPPORTED requires a recorded analysis verdict and the
+        // evidence-strength judgment (contracts); this fixture only needs
+        // the terminal state to test the reopen path.
+        await writeFile(
+          join(dir, 'ideas', 'reopen-idea', 'analysis.json'),
+          JSON.stringify({ verdict: 'supported', reasons: [] }),
+          'utf8',
+        );
+        await mkdir(join(dir, 'ideas', 'reopen-idea', 'experiments'), { recursive: true });
+        await writeFile(
+          join(dir, 'ideas', 'reopen-idea', 'experiments', 'evidence-strength.json'),
+          JSON.stringify({
+            contract: 'evidence-strength-v1',
+            verdict: 'sufficient',
+            evidence: ['fixture'],
+            generatedAt: 1,
+            inputsHash: 'sha256:fixture',
+          }),
+          'utf8',
+        );
+      }
       await setIdeaStatus(dir, 'reopen-idea', to);
     }
     const before = await loadWorkspaceMeta(dir, 'reopen-idea');
@@ -575,6 +603,95 @@ describe('ideaseek idea workspace (CLI)', () => {
 
     expect((await runCli(project, ['idea', 'verify', 'calib-reweight'])).code).toBe(0);
     expect((await runCli(project, ['idea', 'verify', 'calib-reweight-v2'])).code).toBe(0);
+  }, 60_000);
+
+  it('refuses SUPPORTED without a recorded analysis verdict, then accepts one', async () => {
+    // SUPPORTED names an evidentiary verdict: walking the legal chain to
+    // ANALYZING and then hand-setting SUPPORTED must fail until the analysis
+    // artifact exists (set-status used to just check the transition graph).
+    const cardPath = await writeCard(project, 'card-s.json', makeCard('supported-gate'));
+    expect(
+      (await runCli(project, ['idea', 'create', 'supported-gate', '--from-card', cardPath])).code,
+    ).toBe(0);
+    for (const status of ['IMPLEMENTING', 'SMOKE_TESTED', 'RUNNING', 'ANALYZING']) {
+      const step = await runCli(project, ['idea', 'set-status', 'supported-gate', status]);
+      expect(step.code, step.stderr).toBe(0);
+    }
+    const refused = await runCli(project, ['idea', 'set-status', 'supported-gate', 'SUPPORTED']);
+    expect(refused.code).not.toBe(0);
+    expect(refused.stderr).toContain('analysis');
+
+    // The artifact analyze persists is what unblocks the same command —
+    // and ruling④ additionally requires the evidence-strength judgment.
+    await writeFile(
+      join(project, 'ideas', 'supported-gate', 'analysis.json'),
+      JSON.stringify({ verdict: 'supported', reasons: [] }),
+      'utf8',
+    );
+    await mkdir(join(project, 'ideas', 'supported-gate', 'experiments'), { recursive: true });
+    await writeFile(
+      join(project, 'ideas', 'supported-gate', 'experiments', 'evidence-strength.json'),
+      JSON.stringify({
+        contract: 'evidence-strength-v1',
+        verdict: 'sufficient',
+        evidence: ['fixture'],
+        generatedAt: 1,
+        inputsHash: 'sha256:fixture',
+      }),
+      'utf8',
+    );
+    const ok = await runCli(project, ['idea', 'set-status', 'supported-gate', 'SUPPORTED']);
+    expect(ok.code, ok.stderr).toBe(0);
+  }, 60_000);
+
+  it('refuses SUPPORTED while analysis reports unwaived zero variance, then accepts a waiver', async () => {
+    const cardPath = await writeCard(project, 'card-zv.json', makeCard('zv-gate'));
+    expect(
+      (await runCli(project, ['idea', 'create', 'zv-gate', '--from-card', cardPath])).code,
+    ).toBe(0);
+    for (const status of ['IMPLEMENTING', 'SMOKE_TESTED', 'RUNNING', 'ANALYZING'] as const) {
+      const step = await runCli(project, ['idea', 'set-status', 'zv-gate', status]);
+      expect(step.code, step.stderr).toBe(0);
+    }
+    const analysisPath = join(project, 'ideas', 'zv-gate', 'analysis.json');
+    await writeFile(
+      analysisPath,
+      JSON.stringify({
+        verdict: 'supported',
+        evidenceTier: {
+          contract: 'evidence-tier-v1',
+          tier: 'quick',
+          observedSeeds: 2,
+          zeroVariance: true,
+          varianceUnknown: false,
+          waived: false,
+        },
+      }),
+      'utf8',
+    );
+    const refused = await runCli(project, ['idea', 'set-status', 'zv-gate', 'SUPPORTED']);
+    expect(refused.code).not.toBe(0);
+    expect(refused.stderr).toContain('zero variance');
+
+    // The waiver (recorded by analyze --waive-zero-variance) lifts the gate;
+    // ruling④'s evidence-strength artifact is still required.
+    const waived = JSON.parse(await readFile(analysisPath, 'utf8')) as Record<string, unknown>;
+    (waived.evidenceTier as Record<string, unknown>).waived = true;
+    await writeFile(analysisPath, JSON.stringify(waived), 'utf8');
+    await mkdir(join(project, 'ideas', 'zv-gate', 'experiments'), { recursive: true });
+    await writeFile(
+      join(project, 'ideas', 'zv-gate', 'experiments', 'evidence-strength.json'),
+      JSON.stringify({
+        contract: 'evidence-strength-v1',
+        verdict: 'sufficient',
+        evidence: ['fixture'],
+        generatedAt: 1,
+        inputsHash: 'sha256:fixture',
+      }),
+      'utf8',
+    );
+    const ok = await runCli(project, ['idea', 'set-status', 'zv-gate', 'SUPPORTED']);
+    expect(ok.code, ok.stderr).toBe(0);
   }, 60_000);
 
   it('enforces lifecycle transitions and reasons through the CLI', async () => {

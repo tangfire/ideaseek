@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sha256OfFile, sha256Of } from '../core/hash.js';
 import { IdeaseekError } from '../core/errors.js';
-import { stableJson } from '../experiment/spec.js';
+import { stableJson, specScaleOf } from '../experiment/spec.js';
 import type { LoadedArisSkill } from '../aris/skill.js';
 import { renderArisSkill } from '../aris/skill.js';
 import { assertAgainstSchema } from '../core/schema/index.js';
@@ -226,11 +226,19 @@ export function validatePaperPlan(value: unknown): { ok: boolean; errors: string
 export interface PaperPlanSnapshot {
   question: string;
   protocol: { protocolId: string; protocolHash: string; lockedAt: number } | null;
-  comparisons: { methodId: string; status: string; required: boolean }[];
+  comparisons: {
+    methodId: string;
+    status: string;
+    required: boolean;
+    /** User-asserted provenance (user | official-code | paper-reimplementation). */
+    sourceKind?: string | null;
+  }[];
   experiments: {
     specId: string;
     version: number;
     status: string;
+    /** Evidence tier the run executed at (older snapshots may omit it). */
+    scale?: string;
     metrics: { name: string; value: number }[];
   }[];
   ideas: { ideaId: string; verdict: string | null }[];
@@ -297,6 +305,10 @@ export async function collectPaperPlanSnapshot(root: string): Promise<PaperPlanS
           methodId: doc.methodId,
           status: doc.status,
           required: doc.required,
+          sourceKind:
+            typeof (doc as { sourceKind?: unknown }).sourceKind === 'string'
+              ? String((doc as { sourceKind?: unknown }).sourceKind)
+              : null,
         }))
         .sort((a, b) => a.methodId.localeCompare(b.methodId)),
       experiments: experiments
@@ -317,6 +329,7 @@ export async function collectPaperPlanSnapshot(root: string): Promise<PaperPlanS
             specId: doc.specId,
             version: doc.version,
             status: doc.status,
+            scale: specScaleOf(doc.spec as { scale?: unknown; environment?: unknown }) ?? 'unknown',
             metrics,
           };
         })
@@ -339,7 +352,12 @@ function renderSnapshot(snapshot: PaperPlanSnapshot): string {
   lines.push(
     snapshot.comparisons.length > 0
       ? `Comparisons: ${snapshot.comparisons
-          .map((entry) => `${entry.methodId}:${entry.status}${entry.required ? '' : '(ref)'}`)
+          .map(
+            (entry) =>
+              `${entry.methodId}:${entry.status}${entry.required ? '' : '(ref)'}${
+                entry.sourceKind ? `[${entry.sourceKind}]` : ''
+              }`,
+          )
           .join(', ')}`
       : 'Comparisons: none',
   );

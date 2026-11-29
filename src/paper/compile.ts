@@ -18,6 +18,35 @@ import type { Manuscript } from './write.js';
  * therefore reported every figure `--place-figures` had just inserted as
  * missing, and blocked the compile it was meant to clear.
  */
+/**
+ * Evidence-tier gate (owner ruling: smoke blocks, quick watermarks). The
+ * facts are mechanical — which tier the own-method results ran at, and
+ * whether a quick-only manuscript says so — while "is this evidence enough
+ * science" stays with the reviewer agent. No own-method results → nothing
+ * to judge here (a theory paper compiles; the plan gates handle claims).
+ */
+export function evidenceTierBlockers(
+  results: { rows: { sourceKind: string; status: string; scale: string }[] } | null,
+  mainText: string,
+): string[] {
+  if (!results) return [];
+  const own = results.rows.filter((row) => row.sourceKind === 'own' && row.status === 'succeeded');
+  if (own.length === 0) return [];
+  const hasQuickOrAbove = own.some((row) => ['quick', 'standard', 'full'].includes(row.scale));
+  if (!hasQuickOrAbove) {
+    return [
+      'evidence tier: every own-method result is smoke-tier — smoke experiments cannot back a compiled paper; run: ideaseek idea experiment <ideaId> --scale quick (or standard), then rerun: ideaseek paper compile',
+    ];
+  }
+  const allQuick = own.every((row) => row.scale === 'quick');
+  if (allQuick && !mainText.includes('Evidence tier:')) {
+    return [
+      'evidence tier: quick-only evidence requires an explicit statement in the manuscript — add the line "Evidence tier: quick — results come from quick-scale experiments, not standard/full" (the paper write context provides it), then rerun: ideaseek paper compile',
+    ];
+  }
+  return [];
+}
+
 export function findUnplacedFigures(
   mainTexText: string,
   plan: {
@@ -32,15 +61,62 @@ export function findUnplacedFigures(
       ...(Array.isArray(plan.manualRemaining) ? plan.manualRemaining : []),
     ].map(String),
   );
+  // Float bodies only: the observed shipped paper carried a "Figure 1" that
+  // was a captioned paragraph — the label existed as raw text (or inside a
+  // figure env with no graphic), so text containment passed while no rendered
+  // artifact was ever included. Placement means: inside a float AND the float
+  // actually includes an artifact (\includegraphics / \input of one).
+  const floatBodies = [
+    ...[...mainTexText.matchAll(/\\begin\{figure\*?\}([\s\S]*?)\\end\{figure\*?\}/g)].map(
+      (m) => m[1]!,
+    ),
+    ...[...mainTexText.matchAll(/\\begin\{table\*?\}([\s\S]*?)\\end\{table\*?\}/g)].map(
+      (m) => m[1]!,
+    ),
+  ];
   const unplaced: string[] = [];
   for (const figure of plan.figures?.figures ?? []) {
     const id = String(figure?.id ?? '').trim();
     if (!id || excused.has(id)) continue;
-    if (mainTexText.includes(`figures/${id}`)) continue;
-    if (mainTexText.includes(`fig:${slugOf(id)}`)) continue;
+    const placed = floatBodies.some(
+      (body) =>
+        (body.includes(`fig:${slugOf(id)}`) || body.includes(`figures/${id}`)) &&
+        (/\\includegraphics/.test(body) || /\\input\{/.test(body)),
+    );
+    if (placed) continue;
     unplaced.push(id);
   }
   return unplaced;
+}
+
+/**
+ * Unresolved \ref/\cite are compile SUCCESS for latexmk but a broken paper:
+ * the observed main.pdf shipped red-boxed (?) markers across five pages
+ * because exit 0 + a PDF was the whole success criterion. Pure and exported
+ * so the scan is testable without a TeX distribution.
+ */
+export function findUnresolvedReferences(log: string): string[] {
+  const names = [
+    ...new Set([
+      ...[...log.matchAll(/LaTeX Warning: Reference `([^']+)' on page \d+ undefined/g)].map(
+        (m) => m[1]!,
+      ),
+      ...[...log.matchAll(/LaTeX Warning: Citation `([^']+)' on page \d+ undefined/g)].map(
+        (m) => m[1]!,
+      ),
+    ]),
+  ].slice(0, 8);
+  if (names.length > 0) {
+    return [
+      `undefined reference(s)/citation(s): ${names.join(', ')} — fix the \\ref/\\cite keys (check the .bib entries and that bibtex ran), then rerun: ideaseek paper compile`,
+    ];
+  }
+  if (/There were undefined references/.test(log)) {
+    return [
+      'the log reports undefined references — fix \\ref/\\cite keys, then rerun: ideaseek paper compile',
+    ];
+  }
+  return [];
 }
 
 /**
@@ -77,6 +153,17 @@ export interface CompileReport {
   skill: { name: string; sha256: string };
   manuscriptInputHash: string;
   compiledAt: number;
+  /**
+   * Optional agent review of the assembled manuscript (`paper compile
+   * --review`). Warn gate by owner ruling: a `revise` verdict travels as
+   * issues, never as a failed build — the build is a fact, the review is a
+   * judgment. Null when the review could not run.
+   */
+  manuscriptReview?: {
+    verdict: string;
+    issues: { severity: string; detail: string; location: string }[];
+    summary: string;
+  } | null;
 }
 
 /** Venue → vendored template file (only what aris-skills actually ships). */
@@ -809,6 +896,58 @@ export async function compileManuscript(
     return { report, mainPath: join(root, 'paper', 'main.tex'), placement };
   }
 
+  // Evidence-tier gate: smoke-only evidence refuses to compile; quick-only
+  // evidence compiles only when the manuscript carries the tier statement.
+  {
+    const { readPaperResults } = await import('./results-export.js');
+    const tierBlockers = evidenceTierBlockers(await readPaperResults(root), mainTexText);
+    if (tierBlockers.length > 0) {
+      const report: CompileReport = {
+        status: 'blocked',
+        venue: manuscript.venue,
+        template: assembled.template,
+        engine: 'pdflatex',
+        buildCommand: [],
+        attempts: 0,
+        exitCode: null,
+        pdfPath: null,
+        pageCount: null,
+        logTail: '',
+        blockers: tierBlockers,
+        skill: skillMeta,
+        manuscriptInputHash: stored.inputHash,
+        compiledAt: opts.now ?? Date.now(),
+      };
+      return { report, mainPath: join(root, 'paper', 'main.tex'), placement };
+    }
+  }
+
+  // Baseline adequacy (owner ruling): a paper cannot compile without a
+  // recorded adequate judgment — experiment entry only warns, this blocks.
+  {
+    const { adequacyBlockers } = await import('../comparison/adequacy.js');
+    const adequacy = await adequacyBlockers(root);
+    if (adequacy.length > 0) {
+      const report: CompileReport = {
+        status: 'blocked',
+        venue: manuscript.venue,
+        template: assembled.template,
+        engine: 'pdflatex',
+        buildCommand: [],
+        attempts: 0,
+        exitCode: null,
+        pdfPath: null,
+        pageCount: null,
+        logTail: '',
+        blockers: adequacy,
+        skill: skillMeta,
+        manuscriptInputHash: stored.inputHash,
+        compiledAt: opts.now ?? Date.now(),
+      };
+      return { report, mainPath: join(root, 'paper', 'main.tex'), placement };
+    }
+  }
+
   const buildCommand = [
     'latexmk',
     '-pdf',
@@ -891,8 +1030,9 @@ export async function compileManuscript(
   }
 
   if (result.code === 0 && pdfExists) {
+    const unresolved = findUnresolvedReferences(logText);
     const report: CompileReport = {
-      status: 'compiled',
+      status: unresolved.length > 0 ? 'failed' : 'compiled',
       venue: manuscript.venue,
       template: assembled.template,
       engine: 'pdflatex',
@@ -901,8 +1041,8 @@ export async function compileManuscript(
       exitCode: 0,
       pdfPath,
       pageCount: extractPageCount(logText),
-      logTail: '',
-      blockers: [],
+      logTail: unresolved.length > 0 ? logTail.slice(-4_000) : '',
+      blockers: unresolved,
       skill: skillMeta,
       manuscriptInputHash: stored.inputHash,
       compiledAt: opts.now ?? Date.now(),

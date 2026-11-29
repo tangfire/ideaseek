@@ -60,6 +60,13 @@ export interface ExperimentSpec {
   /** Stable kebab-case id; version bumps bump the spec in place. */
   specId: string;
   version: number;
+  /**
+   * Evidence tier the run executes at (smoke|quick|standard|full). Recorded
+   * structurally at the top level — specScaleOf reads it first and falls
+   * back to the `scale:<tier>` note — because a paper's evidence tier must
+   * be readable without parsing notes (smoke-only papers cannot compile).
+   */
+  scale?: string;
   /** Phase 5 idea binding; null for baseline/protocol runs. */
   idea: { ideaId: string; version: number } | null;
   /** Comparison methods this run evaluates (gate input). */

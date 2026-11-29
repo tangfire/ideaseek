@@ -316,7 +316,7 @@ describe('ideaseek full plan / approve (e2e)', () => {
 
     // Two scales: smoke → ANALYZING → NEEDS_REVISION walk → quick.
     expect(
-      (await runCli(dir, ['idea', 'experiment', 'alpha', '--scale', 'smoke', '--json'])).code,
+      (await runCli(dir, ['idea', 'experiment', 'alpha', '--scale', 'smoke', '--json', '--waive-novelty', 'fixture'])).code,
     ).toBe(0);
     expect(
       (
@@ -332,7 +332,7 @@ describe('ideaseek full plan / approve (e2e)', () => {
     ).toBe(0);
     expect((await runCli(dir, ['idea', 'set-status', 'alpha', 'IMPLEMENTING'])).code).toBe(0);
     expect((await runCli(dir, ['idea', 'check', 'alpha'])).code).toBe(0);
-    const quick = await runCli(dir, ['idea', 'experiment', 'alpha', '--scale', 'quick', '--json']);
+    const quick = await runCli(dir, ['idea', 'experiment', 'alpha', '--scale', 'quick', '--json', '--waive-novelty', 'fixture']);
     expect(quick.code, quick.stdout + quick.stderr).toBe(0);
 
     // Weak baseline so the idea's 0.5 metric wins → supported verdict.
@@ -389,7 +389,16 @@ describe('ideaseek full plan / approve (e2e)', () => {
       0,
     );
 
-    const analyze = await runCli(dir, ['idea', 'analyze', 'alpha', '--json']);
+    // The fake harness is deterministic: smoke and quick produce identical
+    // values, which is exactly the zero-variance collapse the gate flags —
+    // this fixture waives it through the audited flag (Decision path).
+    const analyze = await runCli(dir, [
+      'idea',
+      'analyze',
+      'alpha',
+      '--waive-zero-variance',
+      '--json',
+    ]);
     expect(analyze.code, analyze.stdout + analyze.stderr).toBe(0);
     const analysis = JSON.parse(analyze.stdout) as { analysis: { verdict: string } };
     expect(analysis.analysis.verdict, analyze.stdout).toBe('supported');
@@ -402,6 +411,9 @@ describe('ideaseek full plan / approve (e2e)', () => {
     // Plan readiness requires a confirmed+current fairness lock, which in
     // turn requires a locked protocol and succeeded specs on both sides.
     await seedProtocolProposal(dir);
+    // The proposal binds baseline fedavg — confirm refuses a protocol
+    // whose declared baselines were never registered.
+    expect((await runCli(dir, ['comparison', 'register', 'fedavg', '--json'])).code).toBe(0);
     expect((await runCli(dir, ['confirm', 'protocol', '--json'])).code).toBe(0);
     expect((await runCli(dir, ['full', 'fairness', '--idea', 'alpha', '--json'])).code).toBe(0);
     const fairness = await runCli(dir, [

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CLI_BIN, makeProjectDir } from './helpers.js';
@@ -77,6 +77,23 @@ describe('paper delivery workflow chain (plan → figure → write → compile �
     }>(dir, 'reports/paper/manuscript.json');
     expect(manuscript.manuscript.venue).toBe(plan.plan.venue);
     expect(manuscript.inputHash).toMatch(/^sha256:/);
+
+    // The compile preflight requires a recorded baseline-adequacy judgment
+    // (owner ruling: compile blocks without it) — satisfy the gate so this
+    // chain reaches the real build instead of stopping one gate early.
+    await mkdir(join(dir, 'knowledge'), { recursive: true });
+    await writeFile(
+      join(dir, 'knowledge', 'baseline-adequacy.json'),
+      JSON.stringify({
+        contract: 'baseline-adequacy-v1',
+        verdict: 'adequate',
+        evidence: ['fixture: an official-code baseline is registered'],
+        citedMethods: ['fixture'],
+        generatedAt: 1,
+        inputsHash: 'sha256:fixture',
+      }),
+      'utf8',
+    );
 
     // 4) compile — bound to the manuscript inputHash (tri-state build,
     //    assembly always happens; latexmk outcome depends on the host).
