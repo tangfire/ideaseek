@@ -385,7 +385,7 @@ test('callLlm 缺 API key 抛错', async () => {
   await assert.rejects(
     () => callLlm({ instruction: 'test', inputs: [], outputSchema: 'test' }),
     (err: Error) => {
-      assert.ok(err.message.includes('DEEPSEEK_API_KEY'));
+      assert.ok(err.message.includes('模型服务凭据未配置'));
       return true;
     },
   );

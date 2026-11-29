@@ -1,12 +1,23 @@
 /**
- * Function 侧 LLM 适配器：直接 HTTP 调用 DeepSeek API（OpenAI 兼容端点）。
+ * Function 侧 LLM 适配器：HTTP 直调，支持 OpenAI 兼容与 Anthropic 两种协议。
  *
  * 与 DshAdapter 的区别：不起子进程，不依赖 node_modules，单次 fetch ≤45s。
- * 凭据：显式注入 / Deno.env 优先，均未设置时落回写死的官方渠道 Key（演示用）。
+ * 凭据优先级：显式注入（测试/校验） > Owner 控制台配置（cloud_llm_config）
+ * > DEEPSEEK_API_KEY 环境变量；三者皆无则抛 LlmAuthError——**仓库里不再保存
+ * 任何写死的 Key**（泄露风险，配置入口在控制台"模型服务"）。
  *
  * 提示词组装沿用 dsh-adapter.ts 的 composeInput 契约：
  *   instruction + ## Inputs + ## Output contract → 要求纯 JSON 返回
  */
+
+export type LlmProviderKind = 'openai' | 'anthropic';
+
+export interface LlmProviderConfig {
+  kind: LlmProviderKind;
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+}
 
 export interface LlmCallInput {
   instruction: string;
@@ -16,6 +27,8 @@ export interface LlmCallInput {
   maxTokens?: number;
   timeoutMs?: number;
   apiKey?: string;
+  /** Owner 的控制台配置（step-driver 读 cloud_llm_config 后注入）。 */
+  provider?: LlmProviderConfig;
 }
 
 export interface LlmCallResult {
@@ -26,14 +39,12 @@ export interface LlmCallResult {
   finishReason: string | null;
 }
 
-// DeepSeek 官方渠道（api.deepseek.com 与 /v1 等价），模型名即 /v1/models 列出的 id。
+// OpenAI 兼容协议的默认渠道（DeepSeek 官方 /v1 与 OpenAI 同形），模型名即渠道列出的 id。
+const DEFAULT_OPENAI_BASE = 'https://api.deepseek.com/v1';
 const DEFAULT_MODEL = 'deepseek-flash';
 const DEFAULT_MAX_TOKENS = 4096;
 const DEFAULT_TIMEOUT_MS = 45_000;
-const DEEPSEEK_API_URL = 'https://api.deepseek.com/v1/chat/completions';
-
-// 写死的 API Key（DeepSeek 官方渠道）
-const HARDCODED_API_KEY = 'sk-58db45c345854831a2fb31ac8859080e';
+const ANTHROPIC_VERSION = '2023-06-01';
 
 function composePrompt(input: LlmCallInput): string {
   const parts: string[] = [input.instruction];
@@ -67,34 +78,158 @@ function extractJson(text: string): Record<string, unknown> | null {
   }
 }
 
-export async function callLlm(input: LlmCallInput): Promise<LlmCallResult> {
-  const apiKey = input.apiKey ?? getApiKey();
-  if (!apiKey) throw new Error('DEEPSEEK_API_KEY not configured');
+/** 凭据优先级的唯一实现：per-call 配置 > 显式注入 > 环境变量；全空返回 null。 */
+function resolveProvider(input: LlmCallInput): LlmProviderConfig | null {
+  if (input.provider && input.provider.apiKey.length > 0) {
+    return { ...input.provider, model: input.model ?? input.provider.model };
+  }
 
-  const model = input.model ?? DEFAULT_MODEL;
-  const maxTokens = input.maxTokens ?? DEFAULT_MAX_TOKENS;
-  const timeoutMs = Math.min(input.timeoutMs ?? DEFAULT_TIMEOUT_MS, 55_000);
-  const prompt = composePrompt(input);
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const injected = (globalThis as Record<string, unknown>).__DEEPSEEK_API_KEY;
+  if (typeof injected === 'string') {
+    // setApiKey('') 表示"明确没有 Key"，必须抛错而不是落回环境或写死值。
+    if (injected.length === 0) return null;
+    return { kind: 'openai', baseUrl: DEFAULT_OPENAI_BASE, model: input.model ?? DEFAULT_MODEL, apiKey: injected };
+  }
 
   try {
-    const response = await fetch(DEEPSEEK_API_URL, {
-      method: 'POST',
+    const env = (globalThis as Record<string, unknown>).Deno as { env?: { get(k: string): string | undefined } } | undefined;
+    const key = env?.env?.get('DEEPSEEK_API_KEY');
+    if (key && key.length > 0) {
+      return { kind: 'openai', baseUrl: DEFAULT_OPENAI_BASE, model: input.model ?? DEFAULT_MODEL, apiKey: key };
+    }
+  } catch { /* ignore */ }
+
+  return null;
+}
+
+/** step-driver 阻断恢复用：三处凭据来源任一可用即视为可执行。 */
+export function hasLlmCredentials(provider?: LlmProviderConfig | null): boolean {
+  if (provider && provider.apiKey.length > 0) return true;
+  const injected = (globalThis as Record<string, unknown>).__DEEPSEEK_API_KEY;
+  if (typeof injected === 'string' && injected.length > 0) return true;
+  try {
+    const env = (globalThis as Record<string, unknown>).Deno as { env?: { get(k: string): string | undefined } } | undefined;
+    const key = env?.env?.get('DEEPSEEK_API_KEY');
+    if (key && key.length > 0) return true;
+  } catch { /* ignore */ }
+  return false;
+}
+
+function trimBase(baseUrl: string): string {
+  return baseUrl.replace(/\/+$/, '');
+}
+
+/** baseUrl 允许贴到 /chat/completions 为止的任意深度，缺后缀才补。 */
+export function openaiChatUrl(baseUrl: string): string {
+  const base = trimBase(baseUrl);
+  return base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
+}
+
+export function anthropicMessagesUrl(baseUrl: string): string {
+  const base = trimBase(baseUrl);
+  return base.endsWith('/v1/messages') ? base : `${base}/v1/messages`;
+}
+
+/** 错误正文可能回显请求内容，绝不把 Key 原样带回 UI/事件/日志。 */
+function redact(text: string, apiKey: string): string {
+  if (apiKey.length < 4) return text;
+  return text.split(apiKey).join('***');
+}
+
+interface ProviderRequest {
+  url: string;
+  headers: Record<string, string>;
+  body: Record<string, unknown>;
+}
+
+function buildRequest(provider: LlmProviderConfig, systemPrompt: string, userPrompt: string, maxTokens: number): ProviderRequest {
+  if (provider.kind === 'anthropic') {
+    return {
+      url: anthropicMessagesUrl(provider.baseUrl),
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
+        'x-api-key': provider.apiKey,
+        'anthropic-version': ANTHROPIC_VERSION,
       },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: 'You are a research workflow assistant. Always respond with valid JSON only.' },
-          { role: 'user', content: prompt },
-        ],
+      body: {
+        model: provider.model,
         max_tokens: maxTokens,
-        temperature: 0.3,
-      }),
+        system: systemPrompt,
+        messages: [{ role: 'user', content: userPrompt }],
+      },
+    };
+  }
+  return {
+    url: openaiChatUrl(provider.baseUrl),
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${provider.apiKey}`,
+    },
+    body: {
+      model: provider.model,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      max_tokens: maxTokens,
+      temperature: 0.3,
+    },
+  };
+}
+
+interface ParsedResponse {
+  content: string;
+  inputTokens: number;
+  outputTokens: number;
+  model: string;
+  finishReason: string | null;
+}
+
+function parseResponse(provider: LlmProviderConfig, data: Record<string, unknown>): ParsedResponse {
+  if (provider.kind === 'anthropic') {
+    const content = Array.isArray(data.content)
+      ? (data.content as Array<{ type?: string; text?: string }>)
+          .filter((block) => block.type === 'text' && typeof block.text === 'string')
+          .map((block) => block.text)
+          .join('')
+      : '';
+    const usage = (data.usage ?? {}) as { input_tokens?: number; output_tokens?: number };
+    return {
+      content,
+      inputTokens: usage.input_tokens ?? 0,
+      outputTokens: usage.output_tokens ?? 0,
+      model: typeof data.model === 'string' ? data.model : provider.model,
+      finishReason: typeof data.stop_reason === 'string' ? data.stop_reason : null,
+    };
+  }
+  const choices = Array.isArray(data.choices)
+    ? (data.choices as Array<{ message?: { content?: string }; finish_reason?: string }>)
+    : [];
+  const usage = (data.usage ?? {}) as { prompt_tokens?: number; completion_tokens?: number };
+  return {
+    content: choices[0]?.message?.content ?? '',
+    inputTokens: usage.prompt_tokens ?? 0,
+    outputTokens: usage.completion_tokens ?? 0,
+    model: typeof data.model === 'string' ? data.model : provider.model,
+    finishReason: choices[0]?.finish_reason ?? null,
+  };
+}
+
+async function requestOnce(
+  provider: LlmProviderConfig,
+  systemPrompt: string,
+  userPrompt: string,
+  maxTokens: number,
+  timeoutMs: number,
+): Promise<ParsedResponse> {
+  const request = buildRequest(provider, systemPrompt, userPrompt, maxTokens);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(request.url, {
+      method: 'POST',
+      headers: request.headers,
+      body: JSON.stringify(request.body),
       signal: controller.signal,
     });
 
@@ -107,45 +242,50 @@ export async function callLlm(input: LlmCallInput): Promise<LlmCallResult> {
         throw new LlmQuotaError('Rate limit exceeded');
       }
       const body = await response.text().catch(() => '');
-      throw new Error(`LLM API error ${status}: ${body.slice(0, 200)}`);
+      throw new Error(redact(`LLM API error ${status}: ${body.slice(0, 200)}`, provider.apiKey));
     }
 
-    const data = await response.json() as {
-      choices: Array<{ message: { content: string }; finish_reason: string }>;
-      usage: { prompt_tokens: number; completion_tokens: number };
-      model: string;
-    };
-
-    const content = data.choices?.[0]?.message?.content ?? '';
-    const finishReason = data.choices?.[0]?.finish_reason ?? null;
-
-    return {
-      output: content,
-      parsed: extractJson(content),
-      usage: {
-        inputTokens: data.usage?.prompt_tokens ?? 0,
-        outputTokens: data.usage?.completion_tokens ?? 0,
-      },
-      model: data.model ?? model,
-      finishReason,
-    };
+    const data = await response.json() as Record<string, unknown>;
+    return parseResponse(provider, data);
   } finally {
     clearTimeout(timer);
   }
 }
 
-function getApiKey(): string | null {
-  // 显式注入优先：setApiKey('') 表示"明确没有 Key"，必须抛错而不是落回写死值。
-  const injected = (globalThis as Record<string, unknown>).__DEEPSEEK_API_KEY;
-  if (typeof injected === 'string') return injected.length > 0 ? injected : null;
+export async function callLlm(input: LlmCallInput): Promise<LlmCallResult> {
+  const provider = resolveProvider(input);
+  if (!provider) throw new LlmAuthError('模型服务凭据未配置');
 
-  try {
-    const env = (globalThis as Record<string, unknown>).Deno as { env?: { get(k: string): string | undefined } } | undefined;
-    const key = env?.env?.get('DEEPSEEK_API_KEY');
-    if (key && key.length > 0) return key;
-  } catch { /* ignore */ }
+  const maxTokens = input.maxTokens ?? DEFAULT_MAX_TOKENS;
+  const timeoutMs = Math.min(input.timeoutMs ?? DEFAULT_TIMEOUT_MS, 55_000);
+  const prompt = composePrompt(input);
+  const systemPrompt = 'You are a research workflow assistant. Always respond with valid JSON only.';
 
-  return HARDCODED_API_KEY.length > 0 ? HARDCODED_API_KEY : null;
+  const parsed = await requestOnce(provider, systemPrompt, prompt, maxTokens, timeoutMs);
+  return {
+    output: parsed.content,
+    parsed: extractJson(parsed.content),
+    usage: { inputTokens: parsed.inputTokens, outputTokens: parsed.outputTokens },
+    model: parsed.model,
+    finishReason: parsed.finishReason,
+  };
+}
+
+/**
+ * 控制台"验证并保存"用的一次性最小请求：跑通即认为凭据可用。
+ * 失败抛 LlmAuthError/LlmQuotaError/Error（正文已脱敏），由路由转成 UI 文案。
+ */
+export async function pingLlm(provider: LlmProviderConfig, timeoutMs = 20_000): Promise<{ model: string; elapsedMs: number }> {
+  const started = Date.now();
+  const parsed = await requestOnce(
+    provider,
+    'You are a connectivity probe. Reply with the single word ok.',
+    'Reply with the single word ok.',
+    16,
+    Math.min(timeoutMs, 30_000),
+  );
+  if (!parsed.content.trim()) throw new Error('模型返回了空响应');
+  return { model: parsed.model, elapsedMs: Date.now() - started };
 }
 
 export function setApiKey(key: string): void {
