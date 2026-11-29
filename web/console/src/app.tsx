@@ -806,6 +806,33 @@ function ConsoleLayout({ children }: { children: ReactElement }) {
             </li>
           ) : null}
         </ul>
+        <div className="sidebar-section">
+          <div className="sidebar-section-title">文档</div>
+          <ul className="sidebar-nav">
+            <li>
+              <a href="https://gitee.com/tangfire216/ideaseek" target="_blank" rel="noopener">
+                项目文档
+              </a>
+            </li>
+          </ul>
+        </div>
+        <div className="sidebar-section">
+          <div className="sidebar-section-title">运行位置</div>
+          <ul className="sidebar-nav">
+            <li>
+              <span className="muted" style={{ padding: '8px 16px', fontSize: 13 }}>
+                任务在云端执行
+              </span>
+            </li>
+            <li>
+              <span className="muted" style={{ padding: '8px 16px', fontSize: 13 }}>
+                保持项目页面打开以继续推进
+              </span>
+            </li>
+          </ul>
+        </div>
+        {/* 账号固定在侧栏左下角（常见应用惯例）：桌面端 margin-top:auto 钉底，
+            窄屏其它 section 隐藏，它仍紧跟横向导航，顺序不变。 */}
         <div className="sidebar-section sidebar-account">
           <div className="sidebar-section-title">账号</div>
           <ul className="sidebar-nav">
@@ -853,31 +880,6 @@ function ConsoleLayout({ children }: { children: ReactElement }) {
                 </li>
               </>
             )}
-          </ul>
-        </div>
-        <div className="sidebar-section">
-          <div className="sidebar-section-title">文档</div>
-          <ul className="sidebar-nav">
-            <li>
-              <a href="https://gitee.com/tangfire216/ideaseek" target="_blank" rel="noopener">
-                项目文档
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div className="sidebar-section">
-          <div className="sidebar-section-title">运行位置</div>
-          <ul className="sidebar-nav">
-            <li>
-              <span className="muted" style={{ padding: '8px 16px', fontSize: 13 }}>
-                任务在云端执行
-              </span>
-            </li>
-            <li>
-              <span className="muted" style={{ padding: '8px 16px', fontSize: 13 }}>
-                保持项目页面打开以继续推进
-              </span>
-            </li>
           </ul>
         </div>
       </aside>
