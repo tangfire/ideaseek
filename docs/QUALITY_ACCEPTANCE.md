@@ -29,10 +29,20 @@
 
 ```bash
 cd <workspace>/ideaseek && git pull --rebase origin main && bash setup.sh
-git log --oneline -5        # 必须包含 29748f2 与 d30bf9d，否则不是被测代码
+git log --oneline -5        # 顶部应含质量门与 setup 持久化相关提交（2025347 之后）
+grep -c resolve_persistent_node_prefix setup.sh   # ≥1：DSW 持久化前缀特性在场
 node dist/cli.js --version
 node dist/cli.js doctor     # 只记录 presence，绝不打印 key
 ```
+
+setup.sh 已把 node/pnpm 装进 `/mnt/workspace/.ideaseek-tools/`（DSW 重启不丢，重跑只是快速软链）。**会话工具持久化（一次性，可选）**：若 `qoderclicn` 等会话工具装在系统目录（`/usr/local`、`/root`），重启同样消失——手动迁移一次：
+
+```bash
+mkdir -p /mnt/workspace/.ideaseek-tools/bin
+B=$(readlink -f "$(command -v qoderclicn)") && cp -a "$B" /mnt/workspace/.ideaseek-tools/bin/qoderclicn && chmod +x /mnt/workspace/.ideaseek-tools/bin/qoderclicn
+```
+
+此后每个会话 `bash setup.sh` 会把 `.ideaseek-tools/bin` 挂上 PATH（setup.sh 只认目录、不认工具名）。注意：持久副本不跟随工具自更新——工具升级后重跑上面两行刷新。
 
 ### Q1 — Linux 全量回归（门禁的机器侧证据）
 
