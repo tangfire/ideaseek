@@ -13,6 +13,10 @@ export default defineConfig({
       'tests/ink-interactive.test.ts',
       'tests/cli.e2e.test.ts',
       'tests/idea-workspace.test.ts',
+      // Spawn-paced REPL driving: measured green solo, ~50% timed out in the
+      // full parallel run (sample-note wait) — a scheduling property, so it
+      // lives with the other spawn-heavy lanes (see lane config rationale).
+      'tests/repl-ux.test.ts',
     ],
     // CLI end-to-end tests spawn dist/cli.js; build once before the suite.
     globalSetup: ['tests/global-setup.ts'],
