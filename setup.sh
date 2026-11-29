@@ -244,6 +244,15 @@ worker_deps_ok() {
   local venv="$1"
   [ -x "$venv/bin/python" ] && "$venv/bin/python" -c 'import pypdf, pdfplumber' 2>/dev/null
 }
+# venv 存在但其 python 跑不起来 = 上一个 pod 留下的死链（符号链接指向已
+# 蒸发的旧 python）。`python3 -m venv` 对这种半坏 venv 不修复——ensurepip
+# 起不来，venv 模块以 `Error: [Errno 2] ... .venv/bin/python3` 整体退出。
+# venv 是纯生成物，坏了就整目录重建。
+worker_venv_broken() {
+  local venv="$1"
+  [ -e "$venv" ] || return 1
+  ! "$venv/bin/python" -c 'import sys' >/dev/null 2>&1
+}
 if command -v python3 >/dev/null 2>&1 || command -v python >/dev/null 2>&1; then
   WORKER_VENV="$(pwd)/worker/python/.venv"
   if worker_deps_ok "$WORKER_VENV"; then
@@ -251,6 +260,10 @@ if command -v python3 >/dev/null 2>&1 || command -v python >/dev/null 2>&1; then
   else
     step "Installing Python worker dependencies"
     PYBIN="$(command -v python3 || command -v python)"
+    if worker_venv_broken "$WORKER_VENV"; then
+      warn "stale worker venv from a previous pod (broken python links) — recreating"
+      rm -rf "$WORKER_VENV"
+    fi
     if "$PYBIN" -m venv "$WORKER_VENV" &&
       "$WORKER_VENV/bin/pip" install --quiet -r worker/python/requirements.txt &&
       worker_deps_ok "$WORKER_VENV"; then
