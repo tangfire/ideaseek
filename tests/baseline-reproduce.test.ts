@@ -7,6 +7,7 @@ import {
   checkMetricFeasibility,
   computeAlgorithmFingerprint,
   defaultEntry,
+  renderReadme,
   resolveSource,
   runSmoke,
   validateReproductionBlueprint,
@@ -100,6 +101,23 @@ async function exists(path: string): Promise<boolean> {
     return false;
   }
 }
+
+describe('renderReadme metric contract', () => {
+  const bp = blueprint('feddg', GOOD_SOURCE);
+
+  it('never glues the direction onto the metric key the entry must emit', () => {
+    const brief = renderReadme(bp, {
+      fingerprint: 'sha256:x',
+      algorithmModified: false,
+      sourceOrigin: 'paper-reimplementation',
+      cardSources: ['paper-1'],
+      protocolId: 'proto-1',
+    });
+    expect(brief).toContain('accuracy [direction=higher]');
+    expect(brief).not.toContain('accuracy(higher)');
+    expect(brief).toContain('verbatim');
+  });
+});
 
 describe('resolveSource precedence', () => {
   it('finds an implementation that comparison implement already wrote into the worktree', async () => {
