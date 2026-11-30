@@ -206,6 +206,22 @@ describe('buildPaperPlanRequest', () => {
     expect(PAPER_PLAN_OUTPUT_CONTRACT).toContain('REVIEW_UNAVAILABLE');
     expect(PAPER_PLAN_SCHEMA).toBe('paper-plan-v1');
   });
+
+  it('spells out the claim-status rule the gate enforces, derived from the snapshot', () => {
+    // The gate and the instruction read the same snapshot, so a rejected idea
+    // must be told up front that `supported` is unavailable — otherwise the
+    // model declares what it believes and the plan is discarded every run.
+    const rejected = snapshot();
+    rejected.ideas = [{ ideaId: 'alpha', verdict: 'rejected' }];
+    const refused = buildPaperPlanRequest(fakeSkill, rejected).instruction;
+    expect(refused).toContain('no idea analysis records verdict=supported');
+    expect(refused).toContain('`partial`');
+    expect(refused).toContain('`unadjudicated`');
+
+    const allowed = buildPaperPlanRequest(fakeSkill, snapshot()).instruction;
+    expect(allowed).toContain('at least one idea analysis records verdict=supported');
+    expect(allowed).not.toContain('no idea analysis records verdict=supported');
+  });
 });
 
 function runCli(
