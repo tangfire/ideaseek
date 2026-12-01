@@ -271,6 +271,26 @@ describe('deriveRequirements (cross-checks what a blueprint declares)', () => {
     expect(deriveRequirements(source)).toEqual([]);
   });
 
+  it('never infers a pip package for a stdlib module (observed: zlib)', () => {
+    // STDLIB_ROOTS was hand-curated and missed `zlib` — and also struct,
+    // contextlib, queue, tarfile. Code importing them derived a pip
+    // requirement of the same name, pip resolved the unrelated ancient PyPI
+    // project, and every idea check burned its venv budget on an install
+    // that can never succeed (real run: "pip install failed: … Requires-
+    // Python >=3.7,<3.11" while the check fell back to the host python).
+    // The list must cover the interpreter's own stdlib module names.
+    const source = [
+      'import zlib',
+      'import struct',
+      'import contextlib',
+      'import queue',
+      'import tarfile',
+      'import numpy as np',
+      'from PIL import Image',
+    ].join('\n');
+    expect(deriveRequirements(source)).toEqual(['numpy', 'pillow']);
+  });
+
   it('drops roots that exist inside the worktree: they are local modules, not packages', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'ideaseek-derive-'));
     await mkdir(join(dir, 'models'), { recursive: true });
