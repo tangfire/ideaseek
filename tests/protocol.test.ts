@@ -8,6 +8,7 @@ import {
   lockProtocolProposal,
   validateProtocolProposal,
 } from '../src/experiment/protocol.js';
+import { PROTOCOL_INSTRUCTION } from '../src/experiment/protocol-synth.js';
 import type { ProjectRuntime } from '../src/workflow/runtime.js';
 import { CLI_BIN, createDemoRun, makeProjectDir, openRuntime } from './helpers.js';
 
@@ -62,6 +63,23 @@ function validProposal(overrides: Record<string, unknown> = {}) {
 }
 
 describe('validateProtocolProposal', () => {
+  it('pins baselineEntries to the registered comparison ids the confirm gate enforces', () => {
+    // confirm protocol rejects any declared baseline that is not in the
+    // comparison registry. The instruction used to ALSO order "baseline
+    // entries name the methods found in the corpus" — the corpus names
+    // FedProx/FedTGP/FedGH while the registry held fedssa/fedconv/pfedes,
+    // so a model following the corpus line produced a proposal that could
+    // never be locked (real run: "protocol baselines missing from the
+    // comparison registry, not locked"). The registry line must win.
+    expect(PROTOCOL_INSTRUCTION).toContain(
+      'baselineEntries: when comparisons[] is present every methodId must be one of ITS registered ids',
+    );
+    // The contradictory corpus-ordering sentence must be gone.
+    expect(PROTOCOL_INSTRUCTION).not.toContain(
+      'baseline entries name the methods found in the corpus',
+    );
+  });
+
   it('accepts a complete proposal and lists low-confidence confirmations', () => {
     const result = validateProtocolProposal(validProposal());
     expect(result.errors).toEqual([]);

@@ -2,7 +2,7 @@ import type { CompactCard } from '../knowledge/synthesis.js';
 import { PROTOCOL_SOURCES } from './protocol.js';
 
 /** Prompt+schema version for provenance; bump when the instruction changes. */
-export const PROTOCOL_PROMPT_VERSION = 'protocol-proposal-v1-prompt.6';
+export const PROTOCOL_PROMPT_VERSION = 'protocol-proposal-v1-prompt.7';
 
 /**
  * Measured structure of an image corpus (docs/DATA_CONTRACTS.md §RunEnv
@@ -175,7 +175,11 @@ export const PROTOCOL_INSTRUCTION = [
   'license/status as binding (a required method that is not smoke-tested blocks the gate).',
   'Propose structure, not vocabulary: name any additional parameter you need as its own',
   "key inside the existing slots; never assume the platform knows your field's terms.",
-  'metrics direction must reflect how the paper reports them; baseline entries name the',
-  'methods found in the corpus; stopConditions must include a budget bound. All arrays',
+  'metrics direction must reflect how the paper reports them;',
+  'baselineEntries: when comparisons[] is present every methodId must be one of ITS registered ids',
+  '(confirm protocol rejects a declared baseline that is not in the comparison registry —',
+  'a method named only in the corpus can never lock; only when comparisons[] is absent may',
+  'you name corpus methods, and then expect to register them before confirm);',
+  'stopConditions must include a budget bound. All arrays',
   'must be non-empty unless secondaryMetrics (may be empty).',
 ].join('\n');
