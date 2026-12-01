@@ -182,6 +182,33 @@ describe('planFix with inference', () => {
     expect(plan.kind).toBe('pythonpath-root');
   });
 
+  it('reaches an internal module nested under a wrapper directory', async () => {
+    // FedSSA ships its code as worktree/FedSSA/experiments/… — inside the
+    // worktree but NOT at its root. The root-only probe reported the package
+    // as not-in-tree, so planFix fell through to the venv guard and the
+    // repair was blocked with "venv already present; failure persists" on a
+    // module one directory down. The path entry must be the wrapper dir
+    // (the parent of the package), not the worktree root.
+    const dir = await repo(false);
+    await mkdir(join(dir, 'FedSSA', 'experiments'), { recursive: true });
+    await writeFile(join(dir, 'FedSSA', 'experiments', '__init__.py'), '', 'utf8');
+    await mkdir(join(dir, '.venv'), { recursive: true }); // r1 had already installed deps
+    const plan = await planFix(
+      {
+        kind: 'missing-dependency',
+        summary: "No module named 'experiments'",
+        module: 'experiments',
+      },
+      dir,
+      { infer: async () => ({ packages: ['experiments'], notes: 'should not be used' }) },
+    );
+    expect(plan.kind).toBe('pythonpath-root');
+    expect(plan.packages).toBeUndefined();
+    const keys = Object.keys(plan.env ?? {});
+    expect(keys).toHaveLength(1);
+    expect((plan.env ?? {})[keys[0] ?? ''] ?? '').toContain(join(dir, 'FedSSA'));
+  });
+
   it('keeps an external package on the pip path', async () => {
     const plan = await planFix(
       { kind: 'missing-dependency', summary: "No module named 'torch'", module: 'torch' },

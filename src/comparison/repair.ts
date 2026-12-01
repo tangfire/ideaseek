@@ -345,32 +345,65 @@ export interface FixPlan {
 }
 
 /**
- * True when the missing name resolves inside the worktree — a top-level
- * package directory, a module file, or a directory alongside the failing
- * script. Conference code is written to run from the repository root, so
- * `python utils/training.py` puts `utils/` on sys.path and the repo's own
- * `models` package becomes unimportable. pip cannot fix that; the root needs
- * to be on the search path.
+ * The sys.path entry that makes `module` importable from this tree, or null
+ * when the module is not the tree's own code.
+ *
+ * The search walks the worktree breadth-first to a bounded depth (skipping
+ * vendored and generated trees) because conference repos commonly nest their
+ * package under a wrapper directory — FedSSA ships `FedSSA/experiments/…`,
+ * inside the worktree but not at its root. The old root-only probe reported
+ * such a package as external, so planFix fell through to the venv guard and
+ * the repair died with "venv already present; failure persists" on a module
+ * one directory down. The entry returned is the directory that must go on
+ * sys.path: the parent of the package as found, which for a root-level
+ * package is the worktree root itself — the behavior before the walk.
  */
-async function moduleLivesInWorktree(worktreeDir: string, module: string): Promise<boolean> {
-  const { stat } = await import('node:fs/promises');
+async function pythonPathEntryFor(worktreeDir: string, module: string): Promise<string | null> {
   const parts = module.split('.');
-  const candidates = [
-    join(worktreeDir, ...parts),
-    join(worktreeDir, `${parts.join('/')}.py`),
-    join(worktreeDir, ...parts.slice(0, 1), ...parts.slice(1)),
-  ];
-  for (const path of candidates) {
-    if (await pathExists(path)) return true;
-    if (
-      await stat(`${path}.py`).then(
-        () => true,
-        () => false,
-      )
-    )
-      return true;
+  const skip = new Set([
+    '.git',
+    '.venv',
+    'venv',
+    'node_modules',
+    '__pycache__',
+    'site-packages',
+    'build',
+    'dist',
+  ]);
+  const resolvesAt = async (base: string): Promise<boolean> => {
+    const full = join(base, ...parts);
+    return (await pathExists(full)) || (await pathExists(`${full}.py`));
+  };
+  if (await resolvesAt(worktreeDir)) return worktreeDir;
+  // Bounded: 3 levels of nesting covers wrapper/src layouts; 400 probes keep
+  // a pathological tree from turning one repair round into a full crawl.
+  const MAX_DEPTH = 3;
+  const MAX_PROBES = 400;
+  let frontier = [worktreeDir];
+  let probes = 0;
+  for (let depth = 0; depth < MAX_DEPTH; depth += 1) {
+    const next: string[] = [];
+    for (const dir of frontier) {
+      const entries = await import('node:fs/promises').then(({ readdir }) =>
+        readdir(dir, { withFileTypes: true }).catch(() => []),
+      );
+      const subdirs = entries
+        .filter(
+          (entry) => entry.isDirectory() && !skip.has(entry.name) && !entry.name.startsWith('.'),
+        )
+        .map((entry) => join(dir, entry.name))
+        .sort();
+      for (const subdir of subdirs) {
+        if (probes >= MAX_PROBES) break;
+        probes += 1;
+        if (await resolvesAt(subdir)) return subdir;
+        next.push(subdir);
+      }
+    }
+    frontier = next;
+    if (frontier.length === 0) break;
   }
-  return false;
+  return null;
 }
 
 /**
@@ -396,20 +429,30 @@ export async function planFix(
     return { kind: 'none', detail: `no automated fix for ${failure.kind}` };
   }
   // First, because it is a different kind of problem: a name that resolves
-  // inside the repository needs the root on the search path, and an existing
-  // venv says nothing about that. Checking the venv first made this fix
-  // unreachable for any method that had already had dependencies installed.
-  if (failure.module && (await moduleLivesInWorktree(worktreeDir, failure.module))) {
+  // inside the repository needs its directory on the search path, and an
+  // existing venv says nothing about that. Checking the venv first made this
+  // fix unreachable for any method that had already had dependencies
+  // installed. The entry is the package's parent directory as found — the
+  // worktree root for a root-level package, the wrapper directory
+  // (`FedSSA/`) when the repo nests its code — because that is what has to
+  // go on sys.path; the root alone cannot import a nested package.
+  const pathEntry = failure.module ? await pythonPathEntryFor(worktreeDir, failure.module) : null;
+  if (failure.module && pathEntry) {
     const pathKey =
       Object.keys(process.env).find((key) => key.toUpperCase() === 'PYTHONPATH') ?? 'PYTHONPATH';
+    const roots = [pathEntry, worktreeDir].filter(
+      (value, index, all) => all.indexOf(value) === index,
+    );
     return {
       kind: 'pythonpath-root',
       env: {
-        [pathKey]: [worktreeDir, process.env[pathKey] ?? '']
+        [pathKey]: [...roots, process.env[pathKey] ?? '']
           .filter(Boolean)
           .join(process.platform === 'win32' ? ';' : ':'),
       },
-      detail: `module ${failure.module} exists inside the worktree — run from the repository root by adding it to PYTHONPATH (no dependency install)`,
+      detail:
+        `module ${failure.module} exists inside the worktree — ` +
+        `add its directory to PYTHONPATH: ${pathEntry} (no dependency install)`,
     };
   }
   if (await pathExists(join(worktreeDir, '.venv'))) {
