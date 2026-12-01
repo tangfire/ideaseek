@@ -36,7 +36,7 @@ import {
 /** Bound cost, not conclusions: the platform's own budget rule. */
 export const MAX_AGENT_IMPLEMENT_ROUNDS = 4;
 
-const IMPLEMENT_TASK = `Implement this research idea inside the current working directory.
+export const IMPLEMENT_TASK = `Implement this research idea inside the current working directory.
 
 Rules for the work itself:
 - Write the code under src/. src/smoke.py is the entry the platform runs: it must read the corpus
@@ -54,6 +54,10 @@ Rules for the work itself:
 - Never emit placeholder, constant, or self-declared synthetic metric values. A metrics line
   carrying "synthetic" is refused by the platform, and a number that reaches a results record
   without having been computed is worse than a failing run.
+- Every value under "metrics" must be a finite number (one flat scalar per metric name; nested
+  objects/arrays are refused). The platform records {name, value: number} — a distribution-valued
+  metric such as "individual-client accuracy distribution" must be reported as its single agreed
+  scalar summary (say which one in your final message), never {"mean": …, "std": …}.
 - When the card names baselines, MEASURE them in this same run and print them beside the metrics:
   {"metrics": {...}, "baselines": {"<methodId>": {"<primary metric name>": <value>}}}. A plain
   {"baselines": {"<methodId>": <value>}} is accepted too. Those become recorded comparisons with

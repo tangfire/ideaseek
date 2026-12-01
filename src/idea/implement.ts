@@ -51,6 +51,11 @@ Rules:
   {"status":"scaffold-not-implemented"}, and do not return 0.5 for everything: the platform
   refuses a smoke line that declares itself synthetic, and a template number that reaches a
   results record is worse than a failing check.
+- Every value under "metrics" must be a finite number (one flat scalar per metric name; nested
+  objects/arrays are refused). The platform records {name, value: number} — a distribution-valued
+  metric such as "individual-client accuracy distribution" must be reported as its single agreed
+  scalar summary, never {"mean": …, "std": …} (observed: idea check failed with
+  "smoke metric individual-client accuracy distribution is not a finite number").
 - If the data or a dependency is unavailable, exit non-zero with a message naming what you tried.
 - Import only the standard library and the packages listed in the card's requirements; prefer
   numpy-level minimal math over reconstructing a full training stack in one file.

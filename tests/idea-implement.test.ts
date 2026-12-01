@@ -368,3 +368,23 @@ describe('follow-up prompts when the session context cannot be restored', () => 
     expect(lost).toContain('idea-x-smoke.log');
   });
 });
+
+describe('metric value contract in both implementation instructions', () => {
+  it('states that every metrics value must be a finite flat number', async () => {
+    // Observed failure: the agent printed {"mean": …, "std": …} for the card
+    // metric "individual-client accuracy distribution" and idea check failed
+    // with "smoke metric individual-client accuracy distribution is not a
+    // finite number". The scalar contract lived only in code (check.ts,
+    // parseMetricsOutput's {name, value: number}); neither instruction that
+    // PRODUCES the code stated it, so the agent was set up to fail by its
+    // own brief — the same producer/consumer gap as the protocol baseline
+    // instruction.
+    const { IMPLEMENT_TASK } = await import('../src/idea/implement-agent.js');
+    const contract = 'Every value under "metrics" must be a finite number';
+    expect(IDEA_IMPLEMENT_INSTRUCTION).toContain(contract);
+    expect(IMPLEMENT_TASK).toContain(contract);
+    // And both must name the refused shape, not just the rule.
+    expect(IDEA_IMPLEMENT_INSTRUCTION).toContain('nested');
+    expect(IMPLEMENT_TASK).toContain('nested');
+  });
+});
