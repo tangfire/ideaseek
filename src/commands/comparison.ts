@@ -1403,13 +1403,32 @@ export function registerComparisonCommand(program: Command): void {
 
           // Reuse the shared bounded runner (same path as baseline repair) —
           // commands never hand-roll subprocess handling (ADR-006).
-          const { runRepairCommand, writeRepairLog } = await import('../comparison/repair.js');
+          //
+          // The environment must be the ONE repair proved the entry in:
+          // repair runs with the method venv on PATH (venvEnv) plus the env
+          // it persisted (record.env — PYTHONPATH from a pythonpath-root
+          // fix, for instance). Passing only mergeRunEnv here made smoke
+          // re-run the same entry on the host interpreter, fail, and demote
+          // smoke-tested → repairing — silently undoing what repair had
+          // already proven. reproduce (baseline.ts) and idea check apply
+          // venvEnv the same way; smoke is the third leg of that contract.
+          const { runRepairCommand, writeRepairLog, venvEnv, repairStore } =
+            await import('../comparison/repair.js');
           const { mergeRunEnv } = await import('../experiment/run-env.js');
+          const { stat } = await import('node:fs/promises');
+          const venvReady = await stat(join(worktreeDir, '.venv')).then(
+            () => true,
+            () => false,
+          );
+          const repairRecord = await repairStore(root, methodId).load();
           const outcome = await runRepairCommand(
             command,
             worktreeDir,
             timeoutMs,
-            await mergeRunEnv(root),
+            await mergeRunEnv(root, {
+              ...(venvReady ? venvEnv(worktreeDir) : {}),
+              ...(repairRecord?.env ?? {}),
+            }),
           );
           const durationMs = outcome.durationMs;
           const passed = outcome.exitCode === 0 && !outcome.timedOut;

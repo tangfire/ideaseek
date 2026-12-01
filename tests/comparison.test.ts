@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -373,6 +373,97 @@ describe('ideaseek comparison CLI end-to-end', () => {
     );
     expect(doc).toContain('print("ok")');
   }, 60_000);
+
+  it('smoke re-runs the entry under the environment repair established', async () => {
+    // The repair loop runs the entry with the method venv on PATH
+    // (venvEnv) plus the env it persisted (e.g. PYTHONPATH from a
+    // pythonpath-root fix). smoke used to pass only mergeRunEnv — the same
+    // entry then failed on the host python and the state machine demoted
+    // smoke-tested → repairing, undoing what repair had proven. smoke must
+    // reproduce the repair environment: venv python AND persisted env.
+    // The probe fails unless BOTH halves of the repair env are present:
+    // helper_pkg sits at the worktree root (only importable via the
+    // PYTHONPATH a pythonpath-root fix persists) and the assert needs the
+    // method venv python, not the host interpreter. Committed into the
+    // fixture BEFORE import so the repair diff stays empty — probe files
+    // are source, not a code change under repair.
+    await mkdir(join(fixture, 'sub'), { recursive: true });
+    await mkdir(join(fixture, 'helper_pkg'), { recursive: true });
+    await writeFile(join(fixture, 'helper_pkg', '__init__.py'), '', 'utf8');
+    await writeFile(
+      join(fixture, 'sub', 'probe.py'),
+      'import sys\n' +
+        "assert '.venv' in sys.executable.replace('\\\\', '/'), sys.executable\n" +
+        'import helper_pkg\n' +
+        'print("probe ok")\n',
+      'utf8',
+    );
+    const commit = (args: string[]) =>
+      execFileSync('git', args, {
+        cwd: fixture,
+        env: {
+          ...process.env,
+          GIT_TERMINAL_PROMPT: '0',
+          GIT_AUTHOR_NAME: 'fixture',
+          GIT_AUTHOR_EMAIL: 'fixture@test',
+          GIT_COMMITTER_NAME: 'fixture',
+          GIT_COMMITTER_EMAIL: 'fixture@test',
+        },
+        encoding: 'utf8',
+      });
+    commit(['add', '.']);
+    commit(['commit', '-m', 'probe']);
+
+    const imported = await runCli(project, [
+      'comparison',
+      'import',
+      'fedavg',
+      fixture,
+      '--paper',
+      'paper-1',
+    ]);
+    expect(imported.code, imported.stderr).toBe(0);
+    // import lands at source-resolved; only the implemented hop is needed.
+    const step = await runCli(project, ['comparison', 'set-status', 'fedavg', 'implemented']);
+    expect(step.code, step.stderr).toBe(0);
+    const worktree = join(project, 'comparisons', 'fedavg', 'worktree');
+    // A real (offline) venv: venvEnv prepends its Scripts/bin dir to PATH,
+    // which is exactly the half smoke was missing.
+    execFileSync('python', ['-m', 'venv', join(worktree, '.venv')], { stdio: 'ignore' });
+
+    const repair = await runCli(
+      project,
+      [
+        'baseline',
+        'repair',
+        '--method',
+        'fedavg',
+        '--entry',
+        'python sub/probe.py',
+        '--harness',
+        'fake',
+        '--json',
+      ],
+      180_000,
+    );
+    expect(repair.code, repair.stdout + repair.stderr).toBe(0);
+    const repairPayload = JSON.parse(repair.stdout) as { outcome: string; status: string };
+    expect(repairPayload).toMatchObject({ outcome: 'smoke-tested', status: 'smoke-tested' });
+
+    // Re-run the SAME entry through smoke: it must see the same venv and
+    // the persisted PYTHONPATH, and therefore keep smoke-tested.
+    const smoke = await runCli(project, ['comparison', 'smoke', 'fedavg', '--json'], 120_000);
+    expect(smoke.code, smoke.stdout + smoke.stderr).toBe(0);
+    const payload = JSON.parse(smoke.stdout) as {
+      passed: boolean;
+      status: string;
+      logPath: string;
+    };
+    expect(payload.passed, `smoke log: ${payload.logPath}`).toBe(true);
+    expect(payload.status).toBe('smoke-tested');
+    const log = await readFile(join(project, payload.logPath), 'utf8');
+    expect(log).toContain('probe ok');
+  }, 240_000);
 
   it('rejects unknown method ids and bad source kinds', async () => {
     const ghost = await runCli(project, ['comparison', 'set-status', 'ghost', 'accepted']);
