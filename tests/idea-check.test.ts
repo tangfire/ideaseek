@@ -343,6 +343,36 @@ describe('ideaseek idea scaffold + check (CLI)', () => {
     expect(plain.stdout).toContain('rerun');
   }, 120_000);
 
+  it('static compiles even when the source tree cannot hold bytecode cache', async () => {
+    // Observed on a real host: the venv interpreter was refused creating
+    // files in src/__pycache__ (EACCES) while the host interpreter was
+    // allowed, so static failed with "Permission denied: …pyc.<random>" —
+    // an environment verdict dressed up as a verdict about the code. The
+    // check redirects bytecode cache out of the source tree
+    // (PYTHONPYCACHEPREFIX), because py_compile must CREATE its cache file
+    // while imports merely skip a cache they cannot write. A file where the
+    // __pycache__ DIRECTORY must be reproduces the unwritable tree
+    // portably: py_compile cannot create anything underneath it, and the
+    // other phases (which only import) stay honest.
+    await setImplementing();
+    await scaffold();
+    await implementRealSmoke();
+    const srcDir = join(project, 'ideas', 'calib-reweight', 'src');
+    await rm(join(srcDir, '__pycache__'), { recursive: true, force: true });
+    await writeFile(join(srcDir, '__pycache__'), 'not a directory', 'utf8');
+
+    const check = await runCli(project, ['idea', 'check', 'calib-reweight', '--json']);
+    expect(check.code, check.stdout + check.stderr).toBe(0);
+    const payload = JSON.parse(check.stdout) as {
+      outcome: string;
+      phases: { phase: string; ok: boolean; failureKind: string | null }[];
+    };
+    expect(payload.outcome).toBe('passed');
+    const staticPhase = payload.phases.find((p) => p.phase === 'static')!;
+    expect(staticPhase.ok, JSON.stringify(staticPhase)).toBe(true);
+    expect(staticPhase.failureKind).toBeNull();
+  }, 120_000);
+
   it('classifies a dependency failure in the unit-test phase', async () => {
     await setImplementing();
     await scaffold();

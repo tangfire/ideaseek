@@ -250,7 +250,23 @@ export async function runIdeaChecks(
       command,
       workspace,
       timeoutMs,
-      await mergeRunEnv(projectRoot, venvOverride),
+      await mergeRunEnv(projectRoot, {
+        ...venvOverride,
+        // Bytecode cache is redirected OUT of the source tree: py_compile
+        // must CREATE its cache file, while imports merely skip a cache they
+        // cannot write. A runner denied writes into ideas/<id>/src (observed:
+        // the venv interpreter got EACCES where the host interpreter was
+        // allowed) failed static with a permission error that read as broken
+        // code — a verdict about the environment dressed as a verdict about
+        // the source. The prefix lives in the WORKSPACE ROOT, not the system
+        // temp: the root carries the workspace's integrity label (LOW), so
+        // the venv interpreter may create the mirrored path there, while a
+        // Medium temp path is exactly what it was refused. Cache keys embed
+        // each source file's absolute path (one prefix is safe across
+        // projects) and hashIdeaSource walks src/ only, so the cache never
+        // moves codeHash.
+        PYTHONPYCACHEPREFIX: join(workspace, '.pycache'),
+      }),
     );
   };
 
