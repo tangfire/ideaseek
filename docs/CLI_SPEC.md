@@ -21,6 +21,7 @@ ideaseek projects
 ideaseek open <project-path>
 ideaseek scan
 ideaseek literature watch [--force] [--skip-model]
+ideaseek literature fetch <query...> [--limit] [--year-from] [--year-to] [--dir]
 ideaseek organize [--apply]
 ideaseek intake
 ideaseek config explain
@@ -69,7 +70,7 @@ ideaseek paper export --run <id> --format overleaf --out <path>
 ideaseek report [--run <id>]
 ```
 
-`init` 创建目录和模板，不覆盖已有文件；`start` 是小白用户的一键入口，组合轻量检测、扫描、协议草案和受限运行；`setup` 优先自动检测并只询问无法安全推断的配置；`doctor` 只做检查；`scan` 递归发现用户随手放入的论文、代码、数据和压缩包；`literature watch` 是可入 cron 的连续文献监测——先判断有无变化（输入漂移、未解析论文、输出缺失），有变化才增量刷新 scan→ingest→data→extract/synthesize→wiki→assessment，无变化秒退（JSON `changed`/`reason` 说明原因；退出码 0=当前或已刷新，1=步骤失败，2=评估存在阻塞缺口，`--skip-model`/无凭据时模型步骤跳过并记入 `deferred`）；`organize` 预览或应用对象归类，但不移动/覆盖原始文件；`config explain` 显示生效配置来源；`confirm protocol` 确认平台提出的实验协议（声明的 baselineEntries 必须已注册为 comparison，否则拒绝锁定并给出注册命令）；`decision propose` 把自然语言高影响请求记为待审批 Decision（只记录、绝不直接执行），`reject <reason>` 记录对当前 run 的用户拒绝（都进决策审计）；`next` 只给建议，不启动高成本工作；`run` 创建或恢复工作流；`attach/watch` 订阅实时事件；`pause/resume/cancel` 是可审计的控制操作。
+`init` 创建目录和模板，不覆盖已有文件；`start` 是小白用户的一键入口，组合轻量检测、扫描、协议草案和受限运行；`setup` 优先自动检测并只询问无法安全推断的配置；`doctor` 只做检查；`scan` 递归发现用户随手放入的论文、代码、数据和压缩包；`literature watch` 是可入 cron 的连续文献监测——先判断有无变化（输入漂移、未解析论文、输出缺失），有变化才增量刷新 scan→ingest→data→extract/synthesize→wiki→assessment，无变化秒退（JSON `changed`/`reason` 说明原因；退出码 0=当前或已刷新，1=步骤失败，2=评估存在阻塞缺口，`--skip-model`/无凭据时模型步骤跳过并记入 `deferred`）；`literature fetch <query...>` 补上阅读链缺失的一环——查询已授权的学术索引（OpenAlex + Semantic Scholar，受 `external_search` 与 `allow_network` 双门禁，先门禁后网络），把开放获取的 PDF 落盘到 `incoming/`（默认；`--dir` 必须留在项目根内）：选择是确定性的（https-only、可选 `--year-from/--year-to` 年份窗、按下载 URL 去重、`--limit` 上限 1-25，每个被跳过的命中都带原因），下载复用 `datasets acquire` 的加固传输（字节上限、空闲超时、`.part` 原子改名、绝不覆盖已有文件），落盘后校验 `%PDF` 头（索引担保错了也不能让 HTML 变成“论文”），文件名由标题派生且过 `safeFilename` 同款字符规则（`scan` 才能按扩展名归类为 paper）；退出码 0=完成（含 0 个下载，输出解释原因），1=有下载失败或索引端点全挂；`organize` 预览或应用对象归类，但不移动/覆盖原始文件；`config explain` 显示生效配置来源；`confirm protocol` 确认平台提出的实验协议（声明的 baselineEntries 必须已注册为 comparison，否则拒绝锁定并给出注册命令）；`decision propose` 把自然语言高影响请求记为待审批 Decision（只记录、绝不直接执行），`reject <reason>` 记录对当前 run 的用户拒绝（都进决策审计）；`next` 只给建议，不启动高成本工作；`run` 创建或恢复工作流；`attach/watch` 订阅实时事件；`pause/resume/cancel` 是可审计的控制操作。
 
 质量门（判断归 Agent，边界归平台）：`idea experiment` 入口要求**当前** novelty 报告（缺失或 card 版本过期即阻断；报告每条 claim 必须带 `evidence[]` 引证真实候选或 `local-index` 负检索；degraded 本地-only pass 放行但在 stderr 警告、7 天新鲜度时钟过期后按过期阻断；`--waive-novelty "<reason>"` 记录 Decision 豁免）；`idea analyze` 除分析判定外出具 evidence-strength-v1 判定产物，`set-status SUPPORTED` 要求 analysis verdict 与该产物同时在场，且声明 ≥2 seeds 却产出逐位相同结果（零方差）时阻断（`--waive-zero-variance` 记录 Decision 豁免）；`comparison assess` 由 agent 依据注册表/协议/论文判定基线充足性并写 `knowledge/baseline-adequacy.json`（verdict 无引证行会被拒收），`paper compile` 无 verdict=adequate 即拒绝编译（`comparison gate` 只警告不阻断）；`paper results` 默认排除 ablation 行（`--include-ablations` 纳入），`paper compile` 同时拒绝未解析引用/引文、smoke-only own 证据（quick-only 需手稿含 `Evidence tier:` 声明）与 figure float 未包含渲染产物的情形；可选 `paper compile --review` 在成功构建后运行成稿审稿 agent（manuscript-review-v1，warn 门：revise 判定携 issue 打印、绝不失败构建，`release-check` 对已记录的 revise 报 problem）。
 

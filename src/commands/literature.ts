@@ -101,7 +101,7 @@ function chainHeader(
 export function registerLiteratureCommand(program: Command): void {
   const literature = program
     .command('literature')
-    .description('continuous literature surveillance (incremental refresh of the reading chain)');
+    .description('literature chain: continuous surveillance (watch) and academic-index fetch');
 
   literature
     .command('watch')
@@ -448,6 +448,190 @@ export function registerLiteratureCommand(program: Command): void {
           }
           if (failed) return 1;
           return blockingGaps > 0 ? 2 : 0;
+        },
+      ),
+    );
+
+  literature
+    .command('fetch')
+    .description(
+      'query the allowed academic index and stage open-access PDFs into the project (default incoming/) ready for scan + ingest',
+    )
+    .argument('<query...>', 'search query (one or more words)')
+    .option('--limit <n>', 'maximum PDFs to download', '5')
+    .option('--year-from <y>', 'skip hits published before this year')
+    .option('--year-to <y>', 'skip hits published after this year')
+    .option('--dir <rel>', 'destination directory relative to the project root', 'incoming')
+    .option('--max-mb <n>', 'hard byte ceiling per download (MiB)', '50')
+    .option(
+      '--timeout-ms <ms>',
+      'idle timeout: response headers and the max gap between body chunks (ms)',
+      '120000',
+    )
+    .option('--json', 'machine-readable output')
+    .action(
+      action(
+        async (
+          query: string[],
+          opts: {
+            limit: string;
+            yearFrom?: string;
+            yearTo?: string;
+            dir: string;
+            maxMb: string;
+            timeoutMs: string;
+            json?: boolean;
+          },
+        ) => {
+          const { resolve } = await import('node:path');
+          const { findProjectRoot } = await import('../config/paths.js');
+          const root = await findProjectRoot(process.cwd());
+          if (!root) {
+            throw new IdeaseekError(
+              'NOT_INITIALIZED',
+              'no IdeaSeek project here; run: ideaseek init',
+            );
+          }
+
+          // Config gates come first: neither the index nor the network may be
+          // touched while either switch is off.
+          {
+            const rt = await ProjectRuntime.open({ cwd: root, recover: false });
+            try {
+              assertConfigUsable(rt.configLoad);
+              if (!rt.config.research.externalSearch) {
+                throw new IdeaseekError(
+                  'NETWORK_BLOCKED',
+                  'research.external_search is false — set external_search: true in research.yaml to let IdeaSeek query the academic index',
+                );
+              }
+              if (!rt.config.runtime.allowNetwork) {
+                throw new IdeaseekError(
+                  'NETWORK_BLOCKED',
+                  'runtime.allow_network is false — set allow_network: true in research.yaml to let IdeaSeek download papers',
+                );
+              }
+            } finally {
+              await rt.close();
+            }
+          }
+
+          const limit = Number(opts.limit);
+          if (!Number.isFinite(limit) || limit < 1 || limit > 25) {
+            throw new IdeaseekError('INVALID_ARGUMENT', '--limit must be between 1 and 25');
+          }
+          const maxBytes = Number(opts.maxMb) * 1024 * 1024;
+          if (!Number.isFinite(maxBytes) || maxBytes <= 0 || maxBytes > 1024 ** 3) {
+            throw new IdeaseekError(
+              'INVALID_ARGUMENT',
+              '--max-mb must be a positive number of MiB (max 1024)',
+            );
+          }
+          const timeoutMs = Number(opts.timeoutMs);
+          if (!Number.isFinite(timeoutMs) || timeoutMs < 1000 || timeoutMs > 3_600_000) {
+            throw new IdeaseekError(
+              'INVALID_ARGUMENT',
+              '--timeout-ms must be between 1000 and 3600000',
+            );
+          }
+          const parseYear = (value: string | undefined, flag: string): number | undefined => {
+            if (value === undefined) return undefined;
+            const year = Number(value);
+            if (!Number.isInteger(year) || year < 1900 || year > 2100) {
+              throw new IdeaseekError('INVALID_ARGUMENT', `${flag} must be a year 1900-2100`);
+            }
+            return year;
+          };
+          const yearFrom = parseYear(opts.yearFrom, '--year-from');
+          const yearTo = parseYear(opts.yearTo, '--year-to');
+          if (yearFrom !== undefined && yearTo !== undefined && yearFrom > yearTo) {
+            throw new IdeaseekError('INVALID_ARGUMENT', '--year-from must not exceed --year-to');
+          }
+
+          const { createAcademicIndexClient } = await import('../knowledge/academic-index.js');
+          const { assertInsideRoot, fetchLiteraturePdfs, selectPdfTargets, skipNote, summarize } =
+            await import('../knowledge/literature-fetch.js');
+
+          // Resolved before any network I/O so a traversal attempt can never
+          // spend a request, let alone write a byte.
+          const destDir = assertInsideRoot(root, resolve(root, opts.dir));
+
+          const client = createAcademicIndexClient();
+          const search = await client.search(query.join(' '), {
+            limit: Math.min(25, Math.max(10, limit * 3)),
+          });
+          const { targets, skipped } = selectPdfTargets(search.hits, {
+            limit,
+            yearFrom,
+            yearTo,
+          });
+          const outcomes =
+            targets.length > 0
+              ? await fetchLiteraturePdfs({
+                  targets,
+                  destDir,
+                  maxBytes: Math.floor(maxBytes),
+                  timeoutMs,
+                })
+              : [];
+          const summary = summarize(outcomes);
+          const at = Date.now();
+
+          if (opts.json) {
+            process.stdout.write(
+              jsonLine({
+                contract: 'literature-fetch-v1',
+                query: query.join(' '),
+                endpoints: search.endpoints,
+                destDir: opts.dir,
+                targets,
+                outcomes,
+                summary,
+                skipped,
+                at,
+              }),
+            );
+          } else {
+            const ok = search.endpoints.filter((endpoint) => endpoint.ok).length;
+            process.stdout.write(
+              `literature fetch: "${query.join(' ')}" → ` +
+                `${summary.downloaded} downloaded, ${summary.skippedExisting} skipped (existing), ` +
+                `${summary.failed} failed · index ${ok}/${search.endpoints.length} endpoint(s) ok\n`,
+            );
+            for (const endpoint of search.endpoints) {
+              process.stdout.write(
+                `  ${endpoint.endpoint}: ${endpoint.ok ? `${endpoint.hits} hit(s)` : `FAILED — ${endpoint.error ?? 'unknown error'}`}\n`,
+              );
+            }
+            for (const outcome of outcomes) {
+              const label =
+                outcome.status === 'downloaded'
+                  ? `[ok] ${outcome.path}`
+                  : outcome.status === 'skipped-existing'
+                    ? `[skip] ${outcome.path ?? outcome.target.filename} (already exists)`
+                    : `[fail] ${outcome.target.title}: ${outcome.error ?? 'unknown error'}`;
+              const provenance =
+                outcome.status === 'downloaded'
+                  ? ` ← ${outcome.target.pdfUrl} (${outcome.bytes} B, ${outcome.sha256})`
+                  : '';
+              process.stdout.write(`  ${label}${provenance}\n`);
+            }
+            process.stdout.write(skipNote(skipped));
+            if (targets.length === 0 && search.endpoints.some((endpoint) => endpoint.ok)) {
+              process.stdout.write(
+                '  no downloadable open-access PDF matched — widen --year-from/--year-to or reword the query\n',
+              );
+            }
+            process.stdout.write(
+              'next: ideaseek scan && ideaseek ingest   (the staged papers are not parsed yet)\n',
+            );
+          }
+
+          if (summary.failed > 0) return 1;
+          if (search.endpoints.length > 0 && search.endpoints.every((endpoint) => !endpoint.ok)) {
+            return 1;
+          }
+          return 0;
         },
       ),
     );

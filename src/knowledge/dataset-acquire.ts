@@ -46,6 +46,14 @@ export interface AcquireInput {
   maxRedirects?: number;
   /** Continue a leftover `.part` from its current size with a ranged request. */
   resume?: boolean;
+  /**
+   * Explicit staged filename instead of the url's last segment. Needed when
+   * the download url carries no usable name (`literature fetch`: arXiv's
+   * `/pdf/2310.13283` must land as `2023-pFedLoRA.pdf` for `scan` to
+   * classify it as a paper). Validated by assertSafeFilename — same rules
+   * as the url-derived name.
+   */
+  filename?: string;
 }
 
 export interface AcquiredFile {
@@ -106,9 +114,33 @@ function requirePublicHttps(url: string): URL {
 }
 
 /**
- * Last path segment as a plain filename. Rejects traversal, dot-prefixed and
- * control-character names so the staged file cannot escape destDir or become
- * a hidden/dot file.
+ * Validates a plain filename that will be joined onto destDir. Rejects
+ * traversal, dot-prefixed and control-character names so the staged file
+ * cannot escape destDir or become a hidden/dot file. Shared by the
+ * url-derived path and by callers that pass an explicit name
+ * (`literature fetch`).
+ */
+export function assertSafeFilename(name: string): string {
+  // The name may come from an untrusted URL or an index record: control
+  // characters must never reach the filesystem.
+  // eslint-disable-next-line no-control-regex
+  if (name.includes('/') || name.includes('\\') || /[\u0000-\u001f\u007f]/.test(name)) {
+    throw new IdeaseekError('INVALID_ARGUMENT', `unsafe dataset filename: ${JSON.stringify(name)}`);
+  }
+  if (name === '.' || name === '..' || name.startsWith('.')) {
+    throw new IdeaseekError('INVALID_ARGUMENT', `refusing dot-prefixed dataset filename: ${name}`);
+  }
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(name)) {
+    throw new IdeaseekError(
+      'INVALID_ARGUMENT',
+      `dataset filename must be [A-Za-z0-9._-] (got ${JSON.stringify(name)}) — pass --name <file>`,
+    );
+  }
+  return name;
+}
+
+/**
+ * Last path segment as a plain filename, validated by assertSafeFilename.
  */
 export function safeFilename(url: string): string {
   const pathname = requirePublicHttps(url).pathname;
@@ -119,22 +151,7 @@ export function safeFilename(url: string): string {
       `dataset url has no file component: ${safeUrl(url)} — pass --name <file>`,
     );
   }
-  // The filename comes from an untrusted URL: control characters must never
-  // reach the filesystem, which is exactly what this rule normally warns about.
-  // eslint-disable-next-line no-control-regex
-  if (last.includes('/') || last.includes('\\') || /[\u0000-\u001f\u007f]/.test(last)) {
-    throw new IdeaseekError('INVALID_ARGUMENT', `unsafe dataset filename: ${JSON.stringify(last)}`);
-  }
-  if (last === '.' || last === '..' || last.startsWith('.')) {
-    throw new IdeaseekError('INVALID_ARGUMENT', `refusing dot-prefixed dataset filename: ${last}`);
-  }
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(last)) {
-    throw new IdeaseekError(
-      'INVALID_ARGUMENT',
-      `dataset filename must be [A-Za-z0-9._-] (got ${JSON.stringify(last)}) — pass --name <file>`,
-    );
-  }
-  return last;
+  return assertSafeFilename(last);
 }
 
 async function defaultFetch(
@@ -344,7 +361,8 @@ export async function acquireDataset(input: AcquireInput): Promise<AcquiredFile>
   // CDN link whose path is a content hash), and a leftover partial must be
   // decided about before bytes can land.
   let current = requirePublicHttps(input.url).toString();
-  const filename = safeFilename(input.url);
+  const filename =
+    input.filename !== undefined ? assertSafeFilename(input.filename) : safeFilename(input.url);
   const destDir = resolve(input.destDir);
   const finalPath = join(destDir, filename);
   await mkdir(destDir, { recursive: true });

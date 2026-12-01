@@ -35,6 +35,13 @@ export interface IndexHit {
   abstract: string | null;
   /** Landing page (works as a provenance URL; not a direct download URL). */
   url: string | null;
+  /**
+   * Direct open-access PDF URL when the index reports one (OpenAlex
+   * `best_oa_location.pdf_url` / a pdf `open_access.oa_url`, S2
+   * `openAccessPdf.url`). Null means "no open copy known" — a landing page
+   * is never promoted to a download URL here.
+   */
+  pdfUrl: string | null;
   /** Index identifier (OpenAlex work id / S2 paper id / DOI when present). */
   indexId: string | null;
   year: number | null;
@@ -71,7 +78,39 @@ export interface IndexClientOptions {
 
 const OPENALEX = 'https://api.openalex.org/works';
 const SEMANTIC_SCHOLAR = 'https://api.semanticscholar.org/graph/v1/paper/search';
-const S2_FIELDS = 'title,abstract,year,url,externalIds';
+const S2_FIELDS = 'title,abstract,year,url,externalIds,openAccessPdf';
+
+/**
+ * Explicit `*_pdf_url` fields (OpenAlex location pdf_url, S2 openAccessPdf)
+ * are the index vouching "this is the PDF" — https is the only transport
+ * check. arXiv-style urls (`/pdf/2310.13283`) carry no `.pdf` suffix.
+ */
+function indexVouchedPdfUrl(value: unknown): string | null {
+  const url = str(value);
+  if (!url) return null;
+  try {
+    return new URL(url).protocol === 'https:' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fallback for a bare `open_access.oa_url`, which may be a landing page:
+ * https AND a `.pdf` path, otherwise null — `literature fetch` stages bytes,
+ * so a misclassified html page would become a fake paper.
+ */
+function directPdfUrl(value: unknown): string | null {
+  const url = indexVouchedPdfUrl(value);
+  if (!url) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  return parsed.pathname.toLowerCase().endsWith('.pdf') ? url : null;
+}
 
 function str(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null;
@@ -114,6 +153,9 @@ async function parseOpenAlex(body: string): Promise<IndexHit[]> {
     const row = raw as Record<string, unknown>;
     const title = str(row.display_name);
     if (!title) continue;
+    const best = row.best_oa_location as Record<string, unknown> | null | undefined;
+    const primary = row.primary_location as Record<string, unknown> | null | undefined;
+    const openAccess = row.open_access as Record<string, unknown> | null | undefined;
     hits.push({
       endpoint: 'openalex',
       title,
@@ -121,6 +163,10 @@ async function parseOpenAlex(body: string): Promise<IndexHit[]> {
       // out of scope for name extraction, so titles carry the evidence.
       abstract: null,
       url: str(row.id) ?? str(row.doi),
+      pdfUrl:
+        indexVouchedPdfUrl(best?.pdf_url) ??
+        indexVouchedPdfUrl(primary?.pdf_url) ??
+        directPdfUrl(openAccess?.oa_url),
       indexId: str(row.id) ?? str(row.doi),
       year: num(row.publication_year),
     });
@@ -138,6 +184,7 @@ async function parseSemanticScholar(body: string): Promise<IndexHit[]> {
     const title = str(row.title);
     if (!title) continue;
     const externalIds = (row.externalIds ?? {}) as Record<string, unknown>;
+    const openAccessPdf = (row.openAccessPdf ?? null) as Record<string, unknown> | null;
     hits.push({
       endpoint: 'semantic-scholar',
       title,
@@ -145,6 +192,7 @@ async function parseSemanticScholar(body: string): Promise<IndexHit[]> {
       url:
         str(row.url) ??
         (str(externalIds.DOI) ? `https://doi.org/${String(externalIds.DOI)}` : null),
+      pdfUrl: indexVouchedPdfUrl(openAccessPdf?.url),
       indexId: str(row.paperId) ?? str(externalIds.DOI) ?? null,
       year: num(row.year),
     });
