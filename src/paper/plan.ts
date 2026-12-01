@@ -402,6 +402,19 @@ export function buildPaperPlanRequest(
       snapshot,
     }),
   );
+  // The claim/verdict gate refuses `supported` claims unless some idea analysis
+  // records verdict=supported, but for a long time that rule lived only in the
+  // refusal message — the model read `alpha:rejected` in the context, wrote the
+  // claims it believed the numbers supported, and the plan was thrown away every
+  // time. Deriving the rule from the same snapshot the gate reads keeps the two
+  // from ever disagreeing.
+  const anyIdeaSupported = snapshot.ideas.some((idea) => idea.verdict === 'supported');
+  const claimStatusRule = anyIdeaSupported
+    ? 'Claim status: at least one idea analysis records verdict=supported, so a claim may be ' +
+      'declared `supported` where its evidence carries it.'
+    : 'Claim status: no idea analysis records verdict=supported — declare every claim `partial` ' +
+      'or `unadjudicated`. The platform refuses the whole plan if any claim says `supported` ' +
+      'while that holds, so such a claim costs the run rather than passing.';
   const instruction = [
     renderArisSkill(skill, { arguments: context }),
     '',
@@ -411,6 +424,8 @@ export function buildPaperPlanRequest(
     '',
     'Context (persisted, hashable sources only):',
     context,
+    '',
+    claimStatusRule,
   ].join('\n');
   return {
     instruction,

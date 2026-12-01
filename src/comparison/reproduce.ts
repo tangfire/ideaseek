@@ -273,7 +273,7 @@ export interface GenerateResult {
   worktreeDir: string;
 }
 
-function renderReadme(
+export function renderReadme(
   blueprint: ReproductionBlueprint,
   opts: {
     fingerprint: string;
@@ -318,7 +318,10 @@ function renderReadme(
     `- linked PaperCards: ${opts.cardSources.length > 0 ? opts.cardSources.join(', ') : 'none'}`,
     `- protocol: ${opts.protocolId ?? 'none'}`,
     `- data interface: ${blueprint.algorithm.dataInterface.description}`,
-    `- metrics: ${blueprint.algorithm.metrics.map((m) => `${m.name}(${m.direction})`).join(', ')}`,
+    `- metrics: ${blueprint.algorithm.metrics.map((m) => `${m.name} [direction=${m.direction}]`).join(', ')}`,
+    '  Emit each metric under the key printed above, verbatim. The direction is metadata about',
+    '  that key, never part of it: `accuracy (higher)` is a different key from `accuracy`, and',
+    '  the smoke parser matches the blueprint names exactly.',
     `- hyperparameters: ${JSON.stringify(blueprint.algorithm.hyperparameters ?? {})}`,
     '',
     '## Validation contract (entry argv prefix, default `python reproduce.py`)',
