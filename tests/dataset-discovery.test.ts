@@ -525,6 +525,73 @@ describe('dataset discovery: deterministic candidates, dedup and enrichment', ()
     expect(candidate!.relatedPapers).toEqual([PAPER_KEY]);
   });
 
+  it('keeps the evidence download URL when the model reports unknown access', () => {
+    // Papers name CIFAR-10 but never say where to get it, while the dataset
+    // hub evidence DOES carry a fetchable resolve/ URL. The model honestly
+    // reports acquisition=unknown for what the papers state — but merging
+    // that over the deterministic candidate used to erase the URL we had
+    // actually fetched, so acquire refused with "nothing to fetch" even
+    // though the platform held a download endpoint.
+    const hubEvidence = makeEvidence({
+      evidenceId: 'ev-hubcifar001',
+      kind: 'dataset-index',
+      sourceKind: 'dataset-index',
+      ref: 'https://hf-mirror.com/datasets/uoft-cs/cifar10',
+      name: 'CIFAR-10',
+      quote: 'HuggingFace dataset uoft-cs/cifar10 — fetchable file train.parquet, 137.0 MiB',
+      url: 'https://hf-mirror.com/datasets/uoft-cs/cifar10/resolve/main/plain_text/train.parquet',
+      indexId: 'uoft-cs/cifar10',
+      hashBasis: 'record',
+      paperKey: null,
+    });
+    const paperEvidence = makeEvidence({ evidenceId: 'ev-papercifar01' });
+    const ctx = buildDiscoveryContext(
+      { sources: [], evidence: [hubEvidence, paperEvidence], facts: [], knownNames: ['CIFAR-10'] },
+      'model-heterogeneous federated learning',
+    );
+    const deterministic = buildDeterministicCandidates(ctx, 7_000);
+    const base = deterministic.find((c) => c.candidateId === 'ds-cifar10');
+    expect(base!.access.url).toContain('/resolve/main/');
+
+    const raw: ModelDatasetCandidate[] = [
+      {
+        name: 'CIFAR-10',
+        task: 'image classification',
+        unit: 'image',
+        scale: null,
+        license: { value: 'unknown', confidence: 0.2, note: 'not stated in evidence' },
+        acquisition: 'unknown',
+        restricted: false,
+        size: 'unknown',
+        url: null,
+        indexId: null,
+        instructions: 'unknown',
+        relatedPapers: [PAPER_KEY],
+        // The model cites only the papercard it read — it never sees the hub
+        // record, so its stamped access has no url. That is the real path:
+        // mergeModelIntoDeterministic then replaced base.access wholesale
+        // and erased the fetchable URL the deterministic pass had found.
+        evidenceIds: [paperEvidence.evidenceId],
+        relevanceReason: 'canonical non-IID benchmark',
+        confidence: 0.7,
+        confidenceBasis: ['model read the papercard'],
+        notes: [],
+      },
+    ];
+    const model = stampModelCandidates(raw, ctx, 7_000);
+    expect(
+      model.find((c) => c.candidateId === 'ds-cifar10')!.access.url,
+      'model-stamped candidate cannot see the hub evidence on its own',
+    ).toBeNull();
+    const merged = mergeModelIntoDeterministic(deterministic, model);
+    const candidate = merged.find((c) => c.candidateId === 'ds-cifar10');
+    // The model's unknown access must not erase fetched evidence.
+    expect(candidate!.access.url).toBe(hubEvidence.url);
+    expect(candidate!.access.acquisition).toBe('public-download');
+    expect(candidate!.access.indexId).toBe('uoft-cs/cifar10');
+    expect(candidate!.downloadStatus).toBe('proposed');
+  });
+
   it('carries authorization, rejections and orphan candidates across runs', () => {
     const granted = makeCandidate({
       candidateId: 'ds-granted',

@@ -2123,7 +2123,18 @@ export function mergeModelIntoDeterministic(
       continue;
     }
     const license = base.license.value !== 'unknown' ? base.license : enriched.license;
-    const access = base.local ? base.access : enriched.access;
+    // The model reports what the PAPERS state; the deterministic pass may
+    // hold a download URL actually fetched from the dataset hub. When the
+    // model knows nothing about acquisition (unknown, no url), its access
+    // must not erase that fetched endpoint — acquire would otherwise refuse
+    // with "nothing to fetch" while the platform holds a working URL.
+    const access =
+      base.local ||
+      (enriched.access.acquisition === 'unknown' &&
+        !enriched.access.url &&
+        base.access.url !== null)
+        ? base.access
+        : enriched.access;
     const hasLocal = base.local !== null;
     const status = base.local
       ? base.status
