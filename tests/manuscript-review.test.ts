@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { CLI_BIN, makeProjectDir } from './helpers.js';
+import { CLI_BIN, makeProjectDir, openRuntime } from './helpers.js';
 import {
   buildManuscriptReviewRequest,
   parseManuscriptReviewOutput,
@@ -126,7 +126,9 @@ describe('manuscript-review contract', () => {
     await mkdir(join(dir, 'reports', 'paper'), { recursive: true });
     await writeFile(
       join(dir, 'reports', 'paper', 'results.json'),
-      JSON.stringify({ rows: [{ ideaId: 'idea-x', specId: 'spec-x' }] }),
+      JSON.stringify({
+        rows: [{ ideaId: 'idea-x', specId: 'spec-x', protocolId: 'proto-test-1' }],
+      }),
       'utf8',
     );
     await mkdir(join(dir, 'ideas', 'idea-x', 'experiments'), { recursive: true });
@@ -199,9 +201,23 @@ describe('manuscript-review contract', () => {
       'utf8',
     );
 
+    // the protocol lock is registered in the project database, not as a file:
+    // a table quoting protocolHash must be checkable against the lock itself
+    const runtime = await openRuntime(dir, { recover: false });
+    await runtime.db.lockProtocol({
+      protocolId: 'proto-test-1',
+      protocolHash: 'sha256:lockhash',
+      lockedAt: 1,
+      confirmedBy: 'tester',
+      record: {},
+    });
+    await runtime.close();
+
     const request = await buildManuscriptReviewRequest(dir);
     expect(request.instruction).toContain('## Registered evidence');
     expect(request.instruction).toContain('13.7667'); // baselines from the record
+    expect(request.instruction).toContain('Registered protocol lock');
+    expect(request.instruction).toContain('sha256:lockhash');
     expect(request.instruction).toContain('-1.2667'); // deltas from the analysis
     expect(request.instruction).toContain('num_clients'); // presets from the source
     expect(request.instruction).toContain('ARCHITECTURES');

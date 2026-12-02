@@ -105,11 +105,11 @@ async function buildEvidenceSections(root: string): Promise<string> {
   };
 
   await read('reports/paper/results.json', 'Registered results export');
-  let rows: Array<{ ideaId?: string; specId?: string }> = [];
+  let rows: Array<{ ideaId?: string; specId?: string; protocolId?: string }> = [];
   try {
     const parsed = JSON.parse(
       await readFile(join(root, 'reports', 'paper', 'results.json'), 'utf8'),
-    ) as { rows?: Array<{ ideaId?: string; specId?: string }> };
+    ) as { rows?: Array<{ ideaId?: string; specId?: string; protocolId?: string }> };
     rows = parsed.rows ?? [];
   } catch {
     rows = [];
@@ -152,6 +152,34 @@ async function buildEvidenceSections(root: string): Promise<string> {
         `ideas/${row.ideaId}/src/data.py`,
         'Pinned data source (label-skew partition scheme)',
       );
+    }
+  }
+  // The protocol lock lives in the project database rather than a file, so a
+  // table that quotes protocolHash reads as unsourced unless the lock itself
+  // travels with the evidence.
+  const protocolIds = [
+    ...new Set(rows.map((row) => row.protocolId).filter((id): id is string => Boolean(id))),
+  ];
+  if (protocolIds.length > 0) {
+    try {
+      const { ProjectRuntime } = await import('../workflow/runtime.js');
+      const runtime = await ProjectRuntime.open({ cwd: root, recover: false });
+      try {
+        for (const protocolId of protocolIds) {
+          const lock = await runtime.db.getProtocolLock(protocolId);
+          if (lock) {
+            push(
+              `db:protocol-lock:${protocolId}`,
+              'Registered protocol lock (project database)',
+              JSON.stringify(lock, null, 2),
+            );
+          }
+        }
+      } finally {
+        await runtime.close();
+      }
+    } catch {
+      // no initialized database: the protocolHash citation stays unverifiable
     }
   }
   // The comparison registry is the evidence behind "the official repositories
