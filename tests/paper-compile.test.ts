@@ -89,6 +89,32 @@ describe('assembleLaTeXProject', () => {
     expect(main).toContain('\\title{Locked \\& Loaded Study}');
   }, 30_000);
 
+  it('declares manuscript theorem environments in the preamble, not the body', async () => {
+    // The venue template declares its own theorem counters; a manuscript that
+    // declares one in the body splits the numbering story across two places,
+    // and the review refused to trust preamble-scoped references for it. The
+    // declaration belongs with the template's own, and the body copy must go
+    // so the pair cannot collide.
+    const dir = await mkdtemp(join(tmpdir(), 'paper-assemble-conj-'));
+    const doc = manuscript();
+    doc.sections = [
+      {
+        id: 'conj',
+        heading: 'Open problem',
+        latex: '\\section{Open problem}\n\\begin{conjecture}[X]\nAn open statement.\n\\end{conjecture}',
+        sources: [],
+      },
+    ];
+    const result = await assembleLaTeXProject(dir, doc);
+    const main = await readFile(result.mainPath, 'utf8');
+    const docStart = main.indexOf('\\begin{document}');
+    const preamble = main.slice(0, docStart);
+    const body = main.slice(docStart);
+    expect(preamble).toContain('\\newtheorem{conjecture}[theorem]{Conjecture}');
+    expect(body).not.toContain('\\newtheorem{conjecture}');
+    expect(body).toContain('\\begin{conjecture}[X]');
+  }, 30_000);
+
   it('bundles IEEEtran class files for IEEE venues', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'paper-assemble-ieee-'));
     const result = await assembleLaTeXProject(dir, manuscript('IEEE_CONF'));

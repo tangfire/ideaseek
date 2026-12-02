@@ -239,9 +239,12 @@ export async function assembleLaTeXProject(
   if (docStart < 0) {
     throw new IdeaseekError('PARSE_FAILED', `template ${templateFile} has no \\begin{document}`);
   }
-  const preamble = stripTemplateMetadata(templateText.slice(0, docStart).trimEnd());
+  let preamble = stripTemplateMetadata(templateText.slice(0, docStart).trimEnd());
   const styleMatch = templateText.match(/\\bibliographystyle\{([^}]+)\}/);
   const bibStyle = styleMatch ? styleMatch[1] : 'plain';
+  const theoremMerge = mergeManuscriptTheorems(preamble, manuscript.sections);
+  preamble = theoremMerge.preamble;
+  const bodySections = theoremMerge.sections;
 
   const paperDir = join(root, 'paper');
   await mkdir(paperDir, { recursive: true });
@@ -280,7 +283,7 @@ export async function assembleLaTeXProject(
     escapeLatex(abstractStart),
     '\\end{abstract}',
     '',
-    ...manuscript.sections.map((section) => normalizeEscapedLayout(section.latex).trim()),
+    ...bodySections.map((section) => normalizeEscapedLayout(section.latex).trim()),
     '',
     `\\bibliographystyle{${bibStyle}}`,
     '\\bibliography{references}',
@@ -314,6 +317,41 @@ function escapeLatex(text: string): string {
  * markers (camera-ready guidance, example authors) are dropped as a block.
  * Remaining comments and all real preamble content are untouched.
  */
+/**
+ * Theorem declarations are preamble material: the venue template declares its
+ * own counters, and a manuscript that declares one in the body splits the
+ * numbering story across two places — the review refused to trust the
+ * preamble's references for exactly that. When the manuscript uses an
+ * environment the template does not declare (a Conjecture, for one), declare
+ * it alongside the template's own counters and drop the body copy so the pair
+ * cannot collide at compile time.
+ */
+function mergeManuscriptTheorems<T extends { latex: string }>(
+  preamble: string,
+  sections: T[],
+): { preamble: string; sections: T[] } {
+  if (!sections.some((s) => s.latex.includes('\\begin{conjecture}'))) {
+    return { preamble, sections };
+  }
+  let next = preamble;
+  if (!next.includes('\\newtheorem{conjecture}')) {
+    const at = next.lastIndexOf('\\newtheorem');
+    if (at >= 0) {
+      const lineEnd = next.indexOf('\n', at);
+      next =
+        next.slice(0, lineEnd + 1) +
+        '\\theoremstyle{plain}\n\\newtheorem{conjecture}[theorem]{Conjecture}\n' +
+        next.slice(lineEnd + 1);
+    }
+  }
+  const stripBodyDeclaration = (latex: string): string =>
+    latex.replace(
+      /\s*\\theoremstyle\{plain\}\s*\\newtheorem\{conjecture\}\[[^\]]*\]\{Conjecture\}\s*/g,
+      '\n\n',
+    );
+  return { preamble: next, sections: sections.map((s) => ({ ...s, latex: stripBodyDeclaration(s.latex) })) };
+}
+
 export function stripTemplateMetadata(preamble: string): string {
   const marker =
     /iclrfinalcopy|camera-ready|Author Name|email@example\.com|leave anonymous|ANONYMOUS SUBMISSION|\\author\{/i;
