@@ -661,7 +661,9 @@ export function extractPageCount(log: string): number | null {
  * what upstream shipped, and the deviation lives in code where it can be seen.
  *
  * Only a `\\n` NOT followed by a letter is replaced, because `\nu` and `\neg` are real
- * LaTeX commands; the same rule is applied to tabs and carriage returns.
+ * LaTeX commands; the same rule is applied to tabs. For carriage returns any letter
+ * counts, upper- or lowercase, because `\rVert` is a real delimiter whose uppercase
+ * V a lowercase-only lookahead would read as prose.
  */
 export function normalizeEscapedLayout(text: string): string {
   // Decided by what FOLLOWS, not by a list of LaTeX macros: a control word
@@ -682,7 +684,13 @@ export function normalizeEscapedLayout(text: string): string {
     .replace(/\\n\\n/g, '\n\n')
     .replace(/\\n(?![a-z])/g, '\n')
     .replace(/\\t(?![a-z])/g, '\t')
-    .replace(/\\r(?![a-z])/g, '\r');
+    // Any letter after \r counts as a control word, not only lowercase ones:
+    // \rVert is a real delimiter, and a lowercase-only lookahead read its
+    // uppercase V as prose, turning every norm in the assembled manuscript
+    // into a carriage return plus the letters "Vert". For \n the uppercase
+    // side stays repairable on purpose — `\nThe` is the common double-encoded
+    // prose case — and no common \n/\t command starts with an uppercase letter.
+    .replace(/\\r(?![A-Za-z])/g, '\r');
 }
 
 export function latexDependencyNames(source: string): string[] {

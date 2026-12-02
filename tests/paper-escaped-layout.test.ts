@@ -22,6 +22,16 @@ describe('escaped-layout repair', () => {
     expect(normalizeEscapedLayout('$\\nu$ and \\times')).toBe('$\\nu$ and \\times');
     expect(normalizeEscapedLayout('\\noindent')).toBe('\\noindent');
   });
+
+  it('treats an uppercase letter after \\r as a control word, not an escape', () => {
+    // \rVert is a real amssymb/mathtools delimiter. The \r-escape repair used
+    // a lowercase-only lookahead, so its uppercase V read as prose: every norm
+    // in the assembled manuscript became a carriage return plus the letters
+    // "Vert", and ambiguousEscapes (lowercase-only too) reported nothing.
+    expect(normalizeEscapedLayout('\\lVert x \\rVert_2^2')).toBe('\\lVert x \\rVert_2^2');
+    // The carriage-return repair still fires when no control word can start.
+    expect(normalizeEscapedLayout('line\\r end')).toBe('line\r end');
+  });
 });
 
 describe('manuscript layout is repaired before it is stored', () => {
