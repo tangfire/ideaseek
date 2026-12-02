@@ -72,6 +72,23 @@ describe('assembleLaTeXProject', () => {
     expect(bib).toContain('@inproceedings{mcmahan2017');
   }, 30_000);
 
+  it('does not leak template placeholder metadata into the assembled preamble', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'paper-assemble-meta-'));
+    const result = await assembleLaTeXProject(dir, manuscript());
+    const main = await readFile(result.mainPath, 'utf8');
+    const docStart = main.indexOf('\\begin{document}');
+    expect(docStart).toBeGreaterThan(0);
+    const preamble = main.slice(0, docStart);
+    // The assembler emits manuscript.title in the body; a template \title in
+    // the preamble would ship "Paper Title Here" into every generated main.tex.
+    expect(preamble).not.toContain('\\title{');
+    expect(main.split('\\title{').length - 1).toBe(1);
+    expect(main).not.toContain('Paper Title Here');
+    expect(main).not.toContain('iclrfinalcopy');
+    expect(main).not.toContain('email@example.com');
+    expect(main).toContain('\\title{Locked \\& Loaded Study}');
+  }, 30_000);
+
   it('bundles IEEEtran class files for IEEE venues', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'paper-assemble-ieee-'));
     const result = await assembleLaTeXProject(dir, manuscript('IEEE_CONF'));

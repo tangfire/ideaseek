@@ -239,7 +239,7 @@ export async function assembleLaTeXProject(
   if (docStart < 0) {
     throw new IdeaseekError('PARSE_FAILED', `template ${templateFile} has no \\begin{document}`);
   }
-  const preamble = templateText.slice(0, docStart).trimEnd();
+  const preamble = stripTemplateMetadata(templateText.slice(0, docStart).trimEnd());
   const styleMatch = templateText.match(/\\bibliographystyle\{([^}]+)\}/);
   const bibStyle = styleMatch ? styleMatch[1] : 'plain';
 
@@ -302,6 +302,44 @@ export async function assembleLaTeXProject(
 
 function escapeLatex(text: string): string {
   return text.replace(/([&%$#_])/g, '\\$1');
+}
+
+/**
+ * Template metadata is not manuscript content. The vendored venue templates
+ * carry their own \title/\author placeholder block for people using the
+ * template standalone, and assemble always emits manuscript.title in the
+ * body — copying the preamble verbatim therefore ships "Paper Title Here"
+ * (and a commented camera-ready author block) into every generated main.tex.
+ * Title commands are dropped outright; comment runs that carry placeholder
+ * markers (camera-ready guidance, example authors) are dropped as a block.
+ * Remaining comments and all real preamble content are untouched.
+ */
+export function stripTemplateMetadata(preamble: string): string {
+  const marker =
+    /iclrfinalcopy|camera-ready|Author Name|email@example\.com|leave anonymous|ANONYMOUS SUBMISSION|\\author\{/i;
+  const kept: string[] = [];
+  let run: string[] = [];
+  const flush = (): void => {
+    if (run.length > 0) {
+      if (!run.some((line) => marker.test(line))) kept.push(...run);
+      run = [];
+    }
+  };
+  for (const line of preamble.split('\n')) {
+    const trimmed = line.trim();
+    if (/^\\(?:title|author|icmltitle|icmltitlerunning)\{/.test(trimmed)) continue;
+    if (trimmed.startsWith('%')) {
+      run.push(line);
+      continue;
+    }
+    flush();
+    kept.push(line);
+  }
+  flush();
+  return kept
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 /** Why one included figure is not trustworthy, in the platform's own records. */
