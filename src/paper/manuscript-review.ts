@@ -125,7 +125,16 @@ async function buildEvidenceSections(root: string): Promise<string> {
       continue;
     }
     for (const file of files) {
-      if (!file.startsWith(`${row.specId}-v`) || !file.endsWith('.json')) continue;
+      // Ablation attempts carry the evidence for "the recorded ablations
+      // produced no valid evidence" — identical metrics across variants are
+      // only checkable if the attempt records travel with the request.
+      if (
+        !file.startsWith(`${row.specId}-v`) &&
+        !file.startsWith(`${row.specId}-abl-`)
+      ) {
+        continue;
+      }
+      if (!file.endsWith('.json')) continue;
       const rel = `${expRel}/${file}`;
       try {
         const text = await readFile(join(root, rel), 'utf8');

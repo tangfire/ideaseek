@@ -142,6 +142,15 @@ describe('manuscript-review contract', () => {
       }),
       'utf8',
     );
+    // ablation attempts are evidence for "the ablations produced no valid
+    // evidence": identical task metrics across variants must be checkable
+    await writeFile(
+      join(dir, 'ideas', 'idea-x', 'experiments', 'spec-x-abl-no-atlas-v1.json'),
+      JSON.stringify({
+        result: { metrics: [{ name: 'average test accuracy', value: 10.5 }] },
+      }),
+      'utf8',
+    );
     await writeFile(
       join(dir, 'ideas', 'idea-x', 'experiments', 'analysis.json'),
       JSON.stringify({ baselineComparison: [{ methodId: 'pfedes', delta: -1.2667 }] }),
@@ -218,6 +227,7 @@ describe('manuscript-review contract', () => {
     expect(request.instruction).toContain('13.7667'); // baselines from the record
     expect(request.instruction).toContain('Registered protocol lock');
     expect(request.instruction).toContain('sha256:lockhash');
+    expect(request.instruction).toContain('spec-x-abl-no-atlas-v1.json'); // ablation attempts embedded
     expect(request.instruction).toContain('-1.2667'); // deltas from the analysis
     expect(request.instruction).toContain('num_clients'); // presets from the source
     expect(request.instruction).toContain('ARCHITECTURES');
