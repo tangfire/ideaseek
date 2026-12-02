@@ -115,6 +115,60 @@ describe('manuscript-review contract', () => {
     expect(request.instruction).toContain('no assembled main.tex');
   });
 
+  it('request embeds the registered evidence the manuscript numbers rest on', async () => {
+    // The review flags every number attributed to an artifact it cannot see
+    // ("not part of the provided evidence record") — correct sourcing reads
+    // as unverifiable. The request must carry the chain the export points at:
+    // results export -> experiment record (baselines) -> analysis (deltas) ->
+    // run log (per-seed values) -> pinned preset source (config claims).
+    const dir = await makeProjectDir();
+    dirs.push(dir);
+    await mkdir(join(dir, 'reports', 'paper'), { recursive: true });
+    await writeFile(
+      join(dir, 'reports', 'paper', 'results.json'),
+      JSON.stringify({ rows: [{ ideaId: 'idea-x', specId: 'spec-x' }] }),
+      'utf8',
+    );
+    await mkdir(join(dir, 'ideas', 'idea-x', 'experiments'), { recursive: true });
+    await writeFile(
+      join(dir, 'ideas', 'idea-x', 'experiments', 'spec-x-v1.json'),
+      JSON.stringify({
+        result: {
+          baselines: [{ methodId: 'fedconv', value: 13.7667 }],
+          logRefs: ['.research/logs/run.log'],
+        },
+      }),
+      'utf8',
+    );
+    await writeFile(
+      join(dir, 'ideas', 'idea-x', 'experiments', 'analysis.json'),
+      JSON.stringify({ baselineComparison: [{ methodId: 'pfedes', delta: -1.2667 }] }),
+      'utf8',
+    );
+    await mkdir(join(dir, 'ideas', 'idea-x', 'src'), { recursive: true });
+    await writeFile(
+      join(dir, 'ideas', 'idea-x', 'src', 'configs.py'),
+      'QUICK = {"num_clients": 6, "alpha": 0.1}\n',
+      'utf8',
+    );
+    await writeFile(
+      join(dir, 'ideas', 'idea-x', 'src', 'nn.py'),
+      'ARCHITECTURES = ("vgg9", "resnet18", "mobilenetv2")\n',
+      'utf8',
+    );
+    await mkdir(join(dir, '.research', 'logs'), { recursive: true });
+    await writeFile(join(dir, '.research', 'logs', 'run.log'), 'seed 42 done\n', 'utf8');
+
+    const request = await buildManuscriptReviewRequest(dir);
+    expect(request.instruction).toContain('## Registered evidence');
+    expect(request.instruction).toContain('13.7667'); // baselines from the record
+    expect(request.instruction).toContain('-1.2667'); // deltas from the analysis
+    expect(request.instruction).toContain('num_clients'); // presets from the source
+    expect(request.instruction).toContain('ARCHITECTURES');
+    expect(request.instruction).toContain('seed 42 done'); // per-seed from the log
+    expect(request.instruction).toContain('.research/logs/run.log');
+  });
+
   it('compile --review attaches the review to the report and never fails the build', async () => {
     const dir = await makeProjectDir();
     dirs.push(dir);

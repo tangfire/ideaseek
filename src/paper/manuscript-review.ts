@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { IdeaseekError } from '../core/errors.js';
 import { sha256Of } from '../core/hash.js';
@@ -61,6 +61,74 @@ export const MANUSCRIPT_REVIEW_CONTRACT = [
   '- No prose, no markdown fence, no commentary outside the JSON object.',
 ].join('\n');
 
+/**
+ * The review judges numbers the manuscript attributes to registered
+ * artifacts — results export, experiment record (baselines), analysis
+ * (deltas), run log (per-seed values), and the pinned preset source the
+ * Setup cites. Without those artifacts in the request, every citation
+ * outside the manuscript can only be answered "not part of the provided
+ * evidence record", which flags correct sourcing as unverifiable. Absent
+ * files stay absent, so the review still sees honest holes.
+ */
+async function buildEvidenceSections(root: string): Promise<string> {
+  const parts: string[] = [];
+  const cap = 80_000;
+  const push = (rel: string, label: string, text: string): void => {
+    const body = text.length > cap ? `${text.slice(0, cap)}\n...[truncated]` : text;
+    parts.push(`### ${label}\npath: ${rel}\n${body}`);
+  };
+  const read = async (rel: string, label: string): Promise<void> => {
+    try {
+      push(rel, label, await readFile(join(root, rel), 'utf8'));
+    } catch {
+      // absent artifact: a citation pointing at it will read as unverifiable
+    }
+  };
+
+  await read('reports/paper/results.json', 'Registered results export');
+  let rows: Array<{ ideaId?: string; specId?: string }> = [];
+  try {
+    const parsed = JSON.parse(
+      await readFile(join(root, 'reports', 'paper', 'results.json'), 'utf8'),
+    ) as { rows?: Array<{ ideaId?: string; specId?: string }> };
+    rows = parsed.rows ?? [];
+  } catch {
+    rows = [];
+  }
+  const seenIdeas = new Set<string>();
+  for (const row of rows) {
+    if (!row.ideaId || !row.specId) continue;
+    const expRel = `ideas/${row.ideaId}/experiments`;
+    let files: string[] = [];
+    try {
+      files = await readdir(join(root, expRel));
+    } catch {
+      continue;
+    }
+    for (const file of files) {
+      if (!file.startsWith(`${row.specId}-v`) || !file.endsWith('.json')) continue;
+      const rel = `${expRel}/${file}`;
+      try {
+        const text = await readFile(join(root, rel), 'utf8');
+        push(rel, 'Experiment record', text);
+        const record = JSON.parse(text) as { result?: { logRefs?: string[] } };
+        for (const logRel of record.result?.logRefs ?? []) {
+          await read(logRel, 'Run log (per-seed values live here)');
+        }
+      } catch {
+        // unreadable record: skip, the citation stays unverifiable
+      }
+    }
+    await read(`${expRel}/analysis.json`, 'Registered analysis (baseline deltas)');
+    if (!seenIdeas.has(row.ideaId)) {
+      seenIdeas.add(row.ideaId);
+      await read(`ideas/${row.ideaId}/src/configs.py`, 'Pinned preset source (Setup claims)');
+      await read(`ideas/${row.ideaId}/src/nn.py`, 'Pinned model source (architecture claims)');
+    }
+  }
+  return parts.join('\n\n');
+}
+
 export async function buildManuscriptReviewRequest(root: string): Promise<{
   instruction: string;
   outputSchema: string;
@@ -78,12 +146,25 @@ export async function buildManuscriptReviewRequest(root: string): Promise<{
   } catch {
     // honest absence above
   }
+  const evidence = await buildEvidenceSections(root);
   const instruction = [
     '## Stored manuscript (JSON: sections, claims, bibliography)',
     manuscriptJson,
     '',
     '## Assembled LaTeX (the text the PDF will show)',
     mainText,
+    ...(evidence
+      ? [
+          '',
+          '## Registered evidence',
+          'The manuscript attributes numbers to registered artifacts; those artifacts are embedded',
+          'below. A number that appears in the manuscript and in this evidence is registered; a',
+          'number in the manuscript but not here is unregistered — say so. A number here but not',
+          'in the manuscript is context, not a defect.',
+          '',
+          evidence,
+        ]
+      : []),
     '',
     MANUSCRIPT_REVIEW_CONTRACT,
   ].join('\n');
