@@ -73,8 +73,27 @@ export const MANUSCRIPT_REVIEW_CONTRACT = [
 async function buildEvidenceSections(root: string): Promise<string> {
   const parts: string[] = [];
   const cap = 80_000;
+  // A run log carries its per-seed payload as one dense line. In a request
+  // this size the reviewer has reported "per-seed values are not in the
+  // evidence" when they were present — a pretty-printed copy makes them
+  // findable instead of buried in a single long line.
+  const prettyJsonLines = (text: string): string => {
+    const out: string[] = [];
+    for (const line of text.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) continue;
+      try {
+        out.push(JSON.stringify(JSON.parse(trimmed), null, 2));
+      } catch {
+        // not a JSON line (tracebacks, prose) — keep the raw text only
+      }
+    }
+    return out.join('\n\n');
+  };
   const push = (rel: string, label: string, text: string): void => {
-    const body = text.length > cap ? `${text.slice(0, cap)}\n...[truncated]` : text;
+    let body = text.length > cap ? `${text.slice(0, cap)}\n...[truncated]` : text;
+    const pretty = prettyJsonLines(text);
+    if (pretty) body += `\n\npretty-printed JSON payloads:\n${pretty}`;
     parts.push(`### ${label}\npath: ${rel}\n${body}`);
   };
   const read = async (rel: string, label: string): Promise<void> => {
@@ -122,6 +141,7 @@ async function buildEvidenceSections(root: string): Promise<string> {
     await read(`${expRel}/analysis.json`, 'Registered analysis (baseline deltas)');
     if (!seenIdeas.has(row.ideaId)) {
       seenIdeas.add(row.ideaId);
+      await read(`ideas/${row.ideaId}/config/train.json`, 'Seed and metric declarations');
       await read(`ideas/${row.ideaId}/src/configs.py`, 'Pinned preset source (Setup claims)');
       await read(`ideas/${row.ideaId}/src/nn.py`, 'Pinned model source (architecture claims)');
       await read(

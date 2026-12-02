@@ -146,6 +146,12 @@ describe('manuscript-review contract', () => {
       'utf8',
     );
     await mkdir(join(dir, 'ideas', 'idea-x', 'src'), { recursive: true });
+    await mkdir(join(dir, 'ideas', 'idea-x', 'config'), { recursive: true });
+    await writeFile(
+      join(dir, 'ideas', 'idea-x', 'config', 'train.json'),
+      JSON.stringify({ seeds: [42, 43], marker: 'seed-decl' }),
+      'utf8',
+    );
     await writeFile(
       join(dir, 'ideas', 'idea-x', 'src', 'configs.py'),
       'QUICK = {"num_clients": 6, "alpha": 0.1}\n',
@@ -162,7 +168,11 @@ describe('manuscript-review contract', () => {
       'utf8',
     );
     await mkdir(join(dir, '.research', 'logs'), { recursive: true });
-    await writeFile(join(dir, '.research', 'logs', 'run.log'), 'seed 42 done\n', 'utf8');
+    await writeFile(
+      join(dir, '.research', 'logs', 'run.log'),
+      'seed 42 done\r\n{"per_seed": {"42": {"accuracy": 15.6667}}}\n',
+      'utf8',
+    );
     // the comparison registry: official-code registration + smoke-test record
     await mkdir(join(dir, 'knowledge'), { recursive: true });
     await writeFile(
@@ -196,6 +206,11 @@ describe('manuscript-review contract', () => {
     expect(request.instruction).toContain('Registered comparison matrix');
     expect(request.instruction).toContain('Smoke-test record (fedconv)');
     expect(request.instruction).toContain('client.py'); // the smoke test itself
+    expect(request.instruction).toContain('seed-decl'); // config/train.json declares the seeds
+    // the log's dense JSON line is re-emitted pretty-printed so per-seed
+    // values are findable instead of buried
+    expect(request.instruction).toContain('pretty-printed JSON payloads');
+    expect(request.instruction).toContain('"accuracy": 15.6667');
   });
 
   it('compile --review attaches the review to the report and never fails the build', async () => {
