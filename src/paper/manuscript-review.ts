@@ -124,6 +124,10 @@ async function buildEvidenceSections(root: string): Promise<string> {
       seenIdeas.add(row.ideaId);
       await read(`ideas/${row.ideaId}/src/configs.py`, 'Pinned preset source (Setup claims)');
       await read(`ideas/${row.ideaId}/src/nn.py`, 'Pinned model source (architecture claims)');
+      await read(
+        `ideas/${row.ideaId}/src/sim.py`,
+        'Pinned metric source (TARGET_ACC, rounds-to-target semantics)',
+      );
     }
   }
   return parts.join('\n\n');
