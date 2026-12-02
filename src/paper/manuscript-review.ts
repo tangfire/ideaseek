@@ -148,6 +148,10 @@ async function buildEvidenceSections(root: string): Promise<string> {
         `ideas/${row.ideaId}/src/sim.py`,
         'Pinned metric source (TARGET_ACC, rounds-to-target semantics)',
       );
+      await read(
+        `ideas/${row.ideaId}/src/data.py`,
+        'Pinned data source (label-skew partition scheme)',
+      );
     }
   }
   // The comparison registry is the evidence behind "the official repositories

@@ -167,6 +167,11 @@ describe('manuscript-review contract', () => {
       'TARGET_ACC = 25.0\n',
       'utf8',
     );
+    await writeFile(
+      join(dir, 'ideas', 'idea-x', 'src', 'data.py'),
+      'def partition_dirichlet(alpha): ...\n',
+      'utf8',
+    );
     await mkdir(join(dir, '.research', 'logs'), { recursive: true });
     await writeFile(
       join(dir, '.research', 'logs', 'run.log'),
@@ -201,6 +206,7 @@ describe('manuscript-review contract', () => {
     expect(request.instruction).toContain('num_clients'); // presets from the source
     expect(request.instruction).toContain('ARCHITECTURES');
     expect(request.instruction).toContain('TARGET_ACC'); // metric thresholds live in sim.py
+    expect(request.instruction).toContain('partition_dirichlet'); // partition scheme in data.py
     expect(request.instruction).toContain('seed 42 done'); // per-seed from the log
     expect(request.instruction).toContain('.research/logs/run.log');
     expect(request.instruction).toContain('Registered comparison matrix');
