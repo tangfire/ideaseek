@@ -163,6 +163,26 @@ describe('manuscript-review contract', () => {
     );
     await mkdir(join(dir, '.research', 'logs'), { recursive: true });
     await writeFile(join(dir, '.research', 'logs', 'run.log'), 'seed 42 done\n', 'utf8');
+    // the comparison registry: official-code registration + smoke-test record
+    await mkdir(join(dir, 'knowledge'), { recursive: true });
+    await writeFile(
+      join(dir, 'knowledge', 'comparison-matrix.json'),
+      JSON.stringify({
+        entries: [
+          {
+            methodId: 'fedconv',
+            implementation: { identity: 'official-code', repoUrl: 'https://example.invalid/fedconv' },
+          },
+        ],
+      }),
+      'utf8',
+    );
+    await mkdir(join(dir, 'comparisons', 'fedconv'), { recursive: true });
+    await writeFile(
+      join(dir, 'comparisons', 'fedconv', 'repair.json'),
+      JSON.stringify({ outcome: 'passed', attempts: [{ command: ['python', 'client.py', '--help'], exitCode: 0 }] }),
+      'utf8',
+    );
 
     const request = await buildManuscriptReviewRequest(dir);
     expect(request.instruction).toContain('## Registered evidence');
@@ -173,6 +193,9 @@ describe('manuscript-review contract', () => {
     expect(request.instruction).toContain('TARGET_ACC'); // metric thresholds live in sim.py
     expect(request.instruction).toContain('seed 42 done'); // per-seed from the log
     expect(request.instruction).toContain('.research/logs/run.log');
+    expect(request.instruction).toContain('Registered comparison matrix');
+    expect(request.instruction).toContain('Smoke-test record (fedconv)');
+    expect(request.instruction).toContain('client.py'); // the smoke test itself
   });
 
   it('compile --review attaches the review to the report and never fails the build', async () => {

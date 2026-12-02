@@ -130,6 +130,20 @@ async function buildEvidenceSections(root: string): Promise<string> {
       );
     }
   }
+  // The comparison registry is the evidence behind "the official repositories
+  // were smoke-tested": the matrix registers each method as official-code with
+  // its repo, and every repair log records the smoke-test attempt itself.
+  await read('knowledge/comparison-matrix.json', 'Registered comparison matrix');
+  try {
+    const entries = await readdir(join(root, 'comparisons'), { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        await read(`comparisons/${entry.name}/repair.json`, `Smoke-test record (${entry.name})`);
+      }
+    }
+  } catch {
+    // no comparisons directory: the smoke-test claim will read as unverifiable
+  }
   return parts.join('\n\n');
 }
 
