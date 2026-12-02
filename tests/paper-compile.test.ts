@@ -115,6 +115,22 @@ describe('assembleLaTeXProject', () => {
     expect(body).toContain('\\begin{conjecture}[X]');
   }, 30_000);
 
+  it('does not double-escape a LaTeX abstract (percent and math survive assembly)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'paper-abs-escape-'));
+    const doc = manuscript();
+    doc.abstract =
+      'FAA averages 14.58\\% accuracy ($10^9$ FLOPs), with \\texttt{TARGET\\_ACC} fixed.';
+    const result = await assembleLaTeXProject(dir, doc);
+    const main = await readFile(result.mainPath, 'utf8');
+    // A pre-escaped \% must stay one backslash: \\% is a line break followed
+    // by a comment, and pdflatex silently drops the rest of the abstract.
+    expect(main).toContain('14.58\\% accuracy');
+    expect(main).not.toContain('14.58\\\\%');
+    // Math dollars are not prose specials: \$10^9\$ renders as literal text.
+    expect(main).toContain('$10^9$ FLOPs');
+    expect(main).toContain('\\texttt{TARGET\\_ACC}');
+  }, 30_000);
+
   it('bundles IEEEtran class files for IEEE venues', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'paper-assemble-ieee-'));
     const result = await assembleLaTeXProject(dir, manuscript('IEEE_CONF'));

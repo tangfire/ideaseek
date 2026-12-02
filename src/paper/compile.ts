@@ -280,7 +280,7 @@ export async function assembleLaTeXProject(
     '\\maketitle',
     '',
     '\\begin{abstract}',
-    escapeLatex(abstractStart),
+    escapeAbstract(abstractStart),
     '\\end{abstract}',
     '',
     ...bodySections.map((section) => normalizeEscapedLayout(section.latex).trim()),
@@ -305,6 +305,19 @@ export async function assembleLaTeXProject(
 
 function escapeLatex(text: string): string {
   return text.replace(/([&%$#_])/g, '\\$1');
+}
+
+/**
+ * The stored abstract is LaTeX when the write skill produced it (macros,
+ * math, pre-escaped \%) and plain text otherwise. Escaping a LaTeX abstract
+ * as if it were prose doubles every backslash — `\%` becomes `\\%`, a line
+ * break followed by a comment that silently truncates the abstract in the
+ * PDF — and mangles math dollars into literal text. The LaTeX path escapes
+ * only specials that are still bare; `$` stays untouched because it is math.
+ */
+function escapeAbstract(text: string): string {
+  if (!text.includes('\\')) return escapeLatex(text);
+  return text.replace(/(?<!\\)([%&])/g, '\\$1');
 }
 
 /**
