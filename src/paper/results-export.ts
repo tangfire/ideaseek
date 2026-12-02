@@ -48,6 +48,17 @@ export interface PaperResultRow {
    */
   zeroVariance: boolean;
   metrics: { name: string; identifier: string; value: number }[];
+  /**
+   * Per-seed metric and baseline values transcribed from the run log payload
+   * the record's logRefs point at — keyed by seed, values by metric
+   * identifier. Absent when the log carries no per-seed block: a table that
+   * quotes per-seed cells must be checkable against this export, not only
+   * against a log line the export does not mention.
+   */
+  perSeed?: Record<
+    string,
+    { metrics: Record<string, number>; baselines: Record<string, Record<string, number>> }
+  >;
   codeHash: string | null;
   dataSnapshotId: string | null;
   protocolId: string | null;
@@ -80,6 +91,7 @@ interface ResultSource {
   metrics?: { name?: unknown; value?: unknown }[];
   status?: unknown;
   artifactRefs?: unknown;
+  logRefs?: unknown;
 }
 
 interface SpecSource {
@@ -163,7 +175,16 @@ export function identicalValueGroupsOf(
 export function buildPaperResults(
   entries: { spec: SpecSource; result: ResultSource | null }[],
   now: number,
-  opts: { excludeAblations?: boolean } = {},
+  opts: {
+    excludeAblations?: boolean;
+    perSeedBySpec?: Record<
+      string,
+      Record<
+        string,
+        { metrics: Record<string, number>; baselines: Record<string, Record<string, number>> }
+      >
+    >;
+  } = {},
 ): PaperResultsExport {
   const rows: PaperResultRow[] = [];
   for (const entry of entries) {
@@ -191,6 +212,7 @@ export function buildPaperResults(
       dataSnapshotId: spec.dataSnapshotId ? String(spec.dataSnapshotId) : null,
       protocolId: spec.protocolId ? String(spec.protocolId) : null,
       artifactRefs: Array.isArray(result?.artifactRefs) ? result.artifactRefs.map(String) : [],
+      ...(opts.perSeedBySpec?.[specId] ? { perSeed: opts.perSeedBySpec[specId] } : {}),
     });
   }
   rows.sort((a, b) => a.specId.localeCompare(b.specId));
@@ -250,13 +272,110 @@ export async function exportPaperResults(
   now = Date.now(),
   opts: { includeAblations?: boolean } = {},
 ): Promise<{ export: PaperResultsExport; path: string }> {
+  const perSeedBySpec = await readPerSeedBySpec(root, entries);
   const built = buildPaperResults(entries, now, {
     excludeAblations: opts.includeAblations !== true,
+    perSeedBySpec,
   });
   const path = join(root, PAPER_RESULTS_FILE);
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, `${JSON.stringify(built, null, 2)}\n`, 'utf8');
   return { export: built, path };
+}
+
+/**
+ * Per-seed values, transcribed from the run log payload each record's
+ * logRefs point at.
+ *
+ * The record stores aggregates; the per-seed block lives in one dense JSON
+ * line of the log. Exporting it here is what lets a table's per-seed cells
+ * be checked against the registered export instead of recurring as "not in
+ * the evidence" on every review.
+ */
+export async function readPerSeedBySpec(
+  root: string,
+  entries: { spec: SpecSource; result: ResultSource | null }[],
+): Promise<
+  Record<
+    string,
+    Record<
+      string,
+      { metrics: Record<string, number>; baselines: Record<string, Record<string, number>> }
+    >
+  >
+> {
+  const out: Record<
+    string,
+    Record<
+      string,
+      { metrics: Record<string, number>; baselines: Record<string, Record<string, number>> }
+    >
+  > = {};
+  for (const entry of entries) {
+    const specId = String(entry.spec.specId ?? '');
+    const logRefs = Array.isArray(entry.result?.logRefs)
+      ? entry.result.logRefs.map(String)
+      : [];
+    if (!specId || logRefs.length === 0) continue;
+    const nameToId = new Map<string, string>();
+    for (const metric of entry.result?.metrics ?? []) {
+      if (metric?.name) nameToId.set(String(metric.name), metricIdentifier(String(metric.name)));
+    }
+    const idOf = (name: string): string => nameToId.get(name) ?? metricIdentifier(name);
+    for (const rel of logRefs) {
+      let text: string;
+      try {
+        text = await readFile(join(root, rel), 'utf8');
+      } catch {
+        continue;
+      }
+      for (const line of text.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('{"scale"') || !trimmed.includes('"per_seed"')) continue;
+        let payload: {
+          per_seed?: Record<
+            string,
+            {
+              metrics?: Record<string, unknown>;
+              baselines?: Record<string, Record<string, unknown>>;
+            }
+          >;
+        };
+        try {
+          payload = JSON.parse(trimmed);
+        } catch {
+          continue;
+        }
+        const source = payload.per_seed;
+        if (!source || typeof source !== 'object') continue;
+        const block: Record<
+          string,
+          { metrics: Record<string, number>; baselines: Record<string, Record<string, number>> }
+        > = {};
+        for (const [seed, body] of Object.entries(source)) {
+          const metrics: Record<string, number> = {};
+          for (const [name, value] of Object.entries(body?.metrics ?? {})) {
+            if (typeof value === 'number' && Number.isFinite(value)) metrics[idOf(name)] = value;
+          }
+          const baselines: Record<string, Record<string, number>> = {};
+          for (const [methodId, values] of Object.entries(body?.baselines ?? {})) {
+            const inner: Record<string, number> = {};
+            for (const [name, value] of Object.entries(values ?? {})) {
+              if (typeof value === 'number' && Number.isFinite(value)) inner[idOf(name)] = value;
+            }
+            baselines[methodId] = inner;
+          }
+          block[seed] = { metrics, baselines };
+        }
+        if (Object.keys(block).length > 0) {
+          out[specId] = block;
+          break;
+        }
+      }
+      if (out[specId]) break;
+    }
+  }
+  return out;
 }
 
 /**

@@ -1,5 +1,8 @@
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildPaperResults } from '../src/paper/results-export.js';
+import { buildPaperResults, readPerSeedBySpec } from '../src/paper/results-export.js';
 
 /**
  * The export is what figures, tables and the manuscript cite, so it is the last
@@ -183,5 +186,54 @@ describe('structured scale and zero-variance flags', () => {
     expect(byId.get('c')!.zeroVariance).toBe(false); // single seed, distinct value
     // The integrity group still sees all rows regardless of the flag.
     expect(built.identicalValueGroups[0]?.specIds).toEqual(['a', 'b']);
+  });
+
+  it('carries per-seed values read from the run log payload into the row', async () => {
+    // Per-seed cells live in the run log, not the record: a table quoting
+    // them must be checkable against the export itself, or every review
+    // flags the same "unregistered per-seed" gap again.
+    const dir = await mkdtemp(join(tmpdir(), 'results-perseed-'));
+    await mkdir(join(dir, '.research', 'logs'), { recursive: true });
+    await writeFile(
+      join(dir, '.research', 'logs', 'run.log'),
+      'Traceback noise first\r\n' +
+        JSON.stringify({
+          scale: 'quick',
+          per_seed: {
+            '42': {
+              metrics: { acc: 15.6667, spread: 3.05 },
+              baselines: { fedconv: { acc: 15.4667 } },
+            },
+            '43': { metrics: { acc: 13.5, spread: 2.9388 }, baselines: {} },
+          },
+        }) +
+        '\n',
+      'utf8',
+    );
+    const entry = {
+      spec: spec('idea-a'),
+      result: {
+        status: 'succeeded',
+        metrics: [{ name: 'acc', value: 14.5833 }],
+        artifactRefs: [],
+        logRefs: ['.research/logs/run.log'],
+      } as never,
+    };
+    const perSeedBySpec = await readPerSeedBySpec(dir, [entry]);
+    const built = buildPaperResults([entry], 1_760_000_000_000, { perSeedBySpec });
+    const row = built.rows[0]!;
+    expect(row.perSeed?.['42']?.metrics?.acc).toBe(15.6667);
+    expect(row.perSeed?.['43']?.metrics?.acc).toBe(13.5);
+    expect(row.perSeed?.['42']?.baselines?.fedconv?.acc).toBe(15.4667);
+    // The export hash covers the enriched rows, so a figure citing the hash
+    // is citing the per-seed values too.
+    expect(built.inputHash).toBe(
+      buildPaperResults([entry], 1_760_000_000_000, {
+        perSeedBySpec: { 'idea-a': row.perSeed! },
+      }).inputHash,
+    );
+    // No log payload → no perSeed field (absent, not empty).
+    const bare = buildPaperResults([entry], 1_760_000_000_000, {});
+    expect(bare.rows[0]!.perSeed).toBeUndefined();
   });
 });
