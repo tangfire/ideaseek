@@ -2,6 +2,7 @@ import type { ExperimentSpec, RunFailureCategory, RunResult } from '../experimen
 import { metricIdentifier, unitViolation } from '../core/metric-id.js';
 import { declaredUnitFor, type DeclaredMetric } from '../core/metric-id.js';
 import { nearChanceReason } from './chance.js';
+import { compareSignificance, type SignificanceResult } from './significance.js';
 import type { IdeaCard } from './card.js';
 import type { IdeaRunStatus } from './workspace.js';
 
@@ -220,6 +221,10 @@ export interface AnalysisInput {
    * profile is registered: no profile means no chance opinion, never a guess.
    */
   distinctClasses?: number | null;
+  /** Primary-metric values per seed, from the run log payload (when present). */
+  ownPerSeed?: number[];
+  /** Per-seed primary values per baseline method, same payload. */
+  baselinePerSeed?: Record<string, number[]>;
   /**
    * In-run controls that WERE measured and recorded, but under a metric label
    * that does not denote the primary metric — so they cannot be ranked. They
@@ -278,6 +283,12 @@ export interface IdeaAnalysis {
   /** Primary metric comparison against the best available baseline. */
   baselineComparison: BaselineComparison[];
   primaryDelta: number | null;
+  /**
+   * Exact per-seed tests against every baseline that has per-seed values
+   * (src/idea/significance.ts) — a quotable fact for the evidence-strength
+   * agent, never a verdict on its own.
+   */
+  significance?: SignificanceResult[];
   mechanismEvidence: AblationObservation[];
   coverage: {
     scales: string[];
@@ -844,6 +855,20 @@ function finish(
   nextSteps: string[],
   missing: string[],
 ): IdeaAnalysis {
+  // Exact per-seed tests: only when BOTH sides carry per-seed values (the
+  // run log payload), and never as a verdict — the agent quotes these.
+  const significance: SignificanceResult[] = [];
+  const primary = input.main ? primaryOf(input.main.spec) : null;
+  if (primary && input.ownPerSeed && input.ownPerSeed.length >= 2 && input.baselinePerSeed) {
+    for (const baseline of input.baselines) {
+      const values = input.baselinePerSeed[baseline.methodId];
+      if (!values || values.length < 2) continue;
+      significance.push(
+        compareSignificance(baseline.methodId, input.ownPerSeed, values, primary.direction),
+      );
+    }
+  }
+
   return {
     ideaId: input.ideaId,
     // The pairing decision travels into the persisted artifact: an audit of a
@@ -857,6 +882,7 @@ function finish(
     failureClass,
     baselineComparison: comparisons,
     primaryDelta,
+    ...(significance.length > 0 ? { significance } : {}),
     mechanismEvidence: evidence,
     coverage: {
       scales: input.scalesRun,

@@ -159,6 +159,45 @@ export function buildMethodAliasMap(
   return map;
 }
 
+/**
+ * Per-seed primary values for the analysis: own metrics and every baseline's,
+ * transcribed from the run log payload by the same reader the results export
+ * uses. Absent payload → absent fields → no significance claim, never a guess.
+ */
+async function loadPerSeedFields(
+  projectRoot: string,
+  main: { spec: ExperimentSpec; result: RunResult } | null,
+  primary: string | null,
+): Promise<{ ownPerSeed?: number[]; baselinePerSeed?: Record<string, number[]> }> {
+  if (!main || !primary) return {};
+  try {
+    const { readPerSeedBySpec } = await import('../paper/results-export.js');
+    const bySpec = await readPerSeedBySpec(projectRoot, [
+      { spec: main.spec, result: main.result },
+    ]);
+    const block = bySpec[main.spec.specId];
+    if (!block) return {};
+    const ident = metricIdentifier(primary);
+    const own: number[] = [];
+    const baselines: Record<string, number[]> = {};
+    for (const seed of Object.keys(block).sort()) {
+      const entry = block[seed]!;
+      const value = entry.metrics[ident];
+      if (typeof value === 'number') own.push(value);
+      for (const [methodId, values] of Object.entries(entry.baselines)) {
+        const perSeed = values[ident];
+        if (typeof perSeed === 'number') (baselines[methodId] ??= []).push(perSeed);
+      }
+    }
+    return {
+      ...(own.length >= 2 ? { ownPerSeed: own } : {}),
+      ...(Object.keys(baselines).length > 0 ? { baselinePerSeed: baselines } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
 export async function collectAnalysisInput(
   projectRoot: string,
   ideaId: string,
@@ -660,6 +699,7 @@ export async function collectAnalysisInput(
       projectRoot,
       main?.spec.dataSnapshotId ?? null,
     ),
+    ...(await loadPerSeedFields(projectRoot, main, primary)),
     seedsCount: observedSeeds.size,
     observedSeeds: observedSeeds.size,
     zeroVariance,
