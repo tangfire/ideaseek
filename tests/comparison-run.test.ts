@@ -127,4 +127,18 @@ describe('comparison run', () => {
     expect(outcome.failure?.category).toBe('invalid-result');
     expect(outcome.failure?.summary).toContain('metrics');
   }, 180_000);
+  it('refuses with a repair pointer when requirements cannot install', async () => {
+    // The venv contract: a worktree that declares requirements it cannot
+    // install must fail with the bounded-repair next step, not run on the
+    // host interpreter and die somewhere unrelated.
+    const dir = await fixture(['python', 'run.py']);
+    await writeFile(
+      join(dir, 'comparisons', 'fakeoff', 'worktree', 'requirements.txt'),
+      'this-package-does-not-exist-ideaseek-xyz\n',
+      'utf8',
+    );
+    await expect(runComparisonOnce(dir, 'fakeoff', 'fake', { timeoutMs: 120_000 })).rejects.toThrow(
+      /dependency setup failed/,
+    );
+  }, 300_000);
 });
