@@ -1,5 +1,5 @@
 import { delimiter } from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadConfig } from '../config/config.js';
 import { projectPaths } from '../config/paths.js';
@@ -55,6 +55,42 @@ export async function buildRunEnv(projectRoot: string): Promise<Record<string, s
     env[RUN_ENV_KEYS.datasetRoots] = unique.join(delimiter);
   }
   return env;
+}
+
+/**
+ * The corpus file the idea's own config declares (`config/train.json`
+ * data_path), passed explicitly as IDEASEEK_DATA_PATH.
+ *
+ * With several parquets staged in datasets/ a bare root glob picks
+ * alphabetically — observed live: ds-cifar100-* sorted before train-*, the
+ * smoke read a corpus with no `label` column, and the run died on KeyError.
+ * The configured file is the intent; only an existing .parquet is honored
+ * (data.py's contract is parquet-only, and a scaffold's CSV must keep
+ * falling through to its own resolution).
+ */
+export async function configuredDataPathEnv(
+  projectRoot: string,
+  workspaceDir: string,
+): Promise<Record<string, string>> {
+  try {
+    const raw = await readFile(join(workspaceDir, 'config', 'train.json'), 'utf8');
+    const cfg = JSON.parse(raw) as { data_path?: unknown };
+    const configured = typeof cfg.data_path === 'string' ? cfg.data_path.trim() : '';
+    if (!configured || !configured.toLowerCase().endsWith('.parquet')) return {};
+    for (const base of [workspaceDir, projectRoot]) {
+      const abs = join(base, configured);
+      try {
+        const info = await stat(abs);
+        if (info.isFile()) return { [RUN_ENV_KEYS.dataPath]: abs };
+      } catch {
+        // try the next base — workspace-relative first, then project-relative
+      }
+    }
+    return {};
+  } catch {
+    // No config or unreadable JSON: nothing to declare.
+    return {};
+  }
 }
 
 /** Merges run env under explicit overrides (a method-local venv wins). */

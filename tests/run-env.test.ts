@@ -1,7 +1,12 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildRunEnv, mergeRunEnv, RUN_ENV_KEYS } from '../src/experiment/run-env.js';
+import {
+  buildRunEnv,
+  configuredDataPathEnv,
+  mergeRunEnv,
+  RUN_ENV_KEYS,
+} from '../src/experiment/run-env.js';
 import { executeRepair } from '../src/comparison/repair.js';
 import { runSmoke } from '../src/comparison/reproduce.js';
 import type { RepairRecord } from '../src/comparison/types.js';
@@ -189,5 +194,43 @@ describe('run env reaches the spawned entry', () => {
     expect(exec.succeeded).toBe(true);
     const log = await readFile(join(dir, ...exec.logRef.split('/')), 'utf8');
     expect(log).toContain(join(dir, 'data', 'domainnet'));
+  });
+});
+
+describe('configuredDataPathEnv', () => {
+  it('passes the configured parquet explicitly — a root glob must not pick a sibling dataset', async () => {
+    // Observed live: staging CIFAR-100 next to CIFAR-10 made datasets/ sort
+    // ds-cifar100-* first, and the idea's smoke read a corpus without a
+    // `label` column. The config's own data_path is the intent.
+    const dir = await makeProjectDir('data-path');
+    await mkdir(join(dir, 'ideas', 'idea-x', 'config'), { recursive: true });
+    await mkdir(join(dir, 'datasets'), { recursive: true });
+    await writeFile(join(dir, 'datasets', 'corpus.parquet'), 'parquet-bytes', 'utf8');
+    await writeFile(
+      join(dir, 'ideas', 'idea-x', 'config', 'train.json'),
+      JSON.stringify({ data_path: 'datasets/corpus.parquet' }),
+      'utf8',
+    );
+    const env = await configuredDataPathEnv(dir, join(dir, 'ideas', 'idea-x'));
+    expect(env[RUN_ENV_KEYS.dataPath]).toBe(join(dir, 'datasets', 'corpus.parquet'));
+  });
+
+  it('stays silent for missing files, non-parquet paths and absent configs', async () => {
+    const dir = await makeProjectDir('data-path-empty');
+    const workspace = join(dir, 'ideas', 'idea-x');
+    await mkdir(join(workspace, 'config'), { recursive: true });
+    expect(await configuredDataPathEnv(dir, workspace)).toEqual({});
+    await writeFile(
+      join(workspace, 'config', 'train.json'),
+      JSON.stringify({ data_path: 'datasets/missing.parquet' }),
+      'utf8',
+    );
+    expect(await configuredDataPathEnv(dir, workspace)).toEqual({});
+    await writeFile(
+      join(workspace, 'config', 'train.json'),
+      JSON.stringify({ data_path: 'data/synthetic.csv' }),
+      'utf8',
+    );
+    expect(await configuredDataPathEnv(dir, workspace)).toEqual({});
   });
 });

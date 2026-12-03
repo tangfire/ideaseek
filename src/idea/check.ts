@@ -246,12 +246,13 @@ export async function runIdeaChecks(
   const runPhase = async (
     command: string[],
   ): Promise<Awaited<ReturnType<typeof runRepairCommand>>> => {
-    const { mergeRunEnv } = await import('../experiment/run-env.js');
+    const { mergeRunEnv, configuredDataPathEnv } = await import('../experiment/run-env.js');
     return runRepairCommand(
       command,
       workspace,
       timeoutMs,
-      await mergeRunEnv(projectRoot, {
+      {
+        ...(await mergeRunEnv(projectRoot, {
         ...venvOverride,
         // Bytecode cache is redirected OUT of the source tree: py_compile
         // must CREATE its cache file, while imports merely skip a cache they
@@ -267,7 +268,9 @@ export async function runIdeaChecks(
         // projects) and hashIdeaSource walks src/ only, so the cache never
         // moves codeHash.
         PYTHONPYCACHEPREFIX: join(workspace, '.pycache'),
-      }),
+        })),
+        ...(await configuredDataPathEnv(projectRoot, workspace)),
+      },
     );
   };
 

@@ -586,11 +586,16 @@ export async function executeSpecRun(
         }
       }
     : undefined;
+  const { configuredDataPathEnv } = await import('../experiment/run-env.js');
   const run = await runRepairCommand(
     command,
     opts.cwd ?? workspace,
     timeoutMs,
-    { ...(await mergeRunEnv(projectRoot)), ...(opts.env ?? {}) },
+    {
+      ...(await mergeRunEnv(projectRoot)),
+      ...(await configuredDataPathEnv(projectRoot, workspace)),
+      ...(opts.env ?? {}),
+    },
     onOutput,
   );
   const logName = `idea-${logTag}.log`;
