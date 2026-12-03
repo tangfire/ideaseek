@@ -1241,6 +1241,19 @@ export function registerComparisonCommand(program: Command): void {
             ),
             protocolBaselines: JSON.stringify(protocol?.baselineEntries ?? [], null, 2),
             papers: papers.length > 0 ? papers.join('\n') : '(no ingested papers)',
+            recordedRuns: await (async () => {
+              const { readPaperResults } = await import('../paper/results-export.js');
+              const results = await readPaperResults(root);
+              const rows = (results?.rows ?? []).map((row) => ({
+                specId: row.specId,
+                scale: row.scale,
+                status: row.status,
+                metrics: row.metrics,
+              }));
+              return rows.length > 0
+                ? JSON.stringify(rows, null, 2)
+                : '(no recorded experiment rows yet)';
+            })(),
             now: Date.now(),
           });
           const harness = shared.buildHarness(shared.resolveHarnessKind(opts.harness));

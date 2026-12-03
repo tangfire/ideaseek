@@ -2,7 +2,12 @@ import { spawn } from 'node:child_process';
 import { readFile, rm } from 'node:fs/promises';
 import { afterAll, describe, expect, it } from 'vitest';
 import { CLI_BIN, makeProjectDir } from './helpers.js';
-import { adequacyBlockers, parseAdequacyOutput, readAdequacy } from '../src/comparison/adequacy.js';
+import {
+  adequacyBlockers,
+  buildAdequacyRequest,
+  parseAdequacyOutput,
+  readAdequacy,
+} from '../src/comparison/adequacy.js';
 
 /**
  * baseline-adequacy-v1 — the judgment "is there an established baseline or
@@ -163,4 +168,26 @@ describe('baseline-adequacy contract', () => {
     const gateAfter = await runCli(dir, ['comparison', 'gate']);
     expect(gateAfter.stdout).not.toContain('baseline-adequacy judgment yet');
   }, 120_000);
+});
+
+describe('adequacy request carries recorded runs', () => {
+  it('embeds the experiment rows so the judge can quote real numbers', () => {
+    // Observed: the judge said "adequate" while the only official run
+    // (58.91% pFedES) was nowhere in the request — the evidence chain
+    // stopped at registry identities.
+    const request = buildAdequacyRequest({
+      registry: '[{"methodId":"pfedes","status":"smoke-tested"}]',
+      protocolBaselines: '[]',
+      papers: 'pFedES paper',
+      recordedRuns:
+        '[{"specId":"full-pfedes","scale":"quick","status":"succeeded",' +
+        '"metrics":[{"name":"average test accuracy over client models (%)","value":58.91}]}]',
+      now: 1,
+    });
+    expect(request.instruction).toContain('## Recorded experiment rows');
+    expect(request.instruction).toContain('58.91');
+    expect(request.instruction).toContain('full-pfedes');
+    // The contract must tell the judge these rows are quotable evidence.
+    expect(request.instruction).toContain('experiment rows you used');
+  });
 });

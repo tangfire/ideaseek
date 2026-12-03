@@ -51,8 +51,11 @@ export const BASELINE_ADEQUACY_CONTRACT = [
   '- asserted provenance with no matching paper, or a set that contains only',
   "  the idea's own variants/ablations, is inadequate — say which methods you",
   '  counted and why they do not qualify.',
-  '- evidence: quote the registry lines or protocol baselineEntries you used,',
-  '  verbatim. A verdict with no quoted line is a guess and will be refused.',
+  '- evidence: quote the registry lines, protocol baselineEntries, or recorded',
+  '  experiment rows you used, verbatim. A verdict with no quoted line is a',
+  '  guess and will be refused. When a method has a recorded run, quote its',
+  '  numbers — an adequacy verdict that ignores the only real accuracy in the',
+  '  room is exactly the guess this contract refuses.',
   '- citedMethods: only methodIds that appear in the provided registry.',
   '- No prose, no markdown fence, no commentary outside the JSON object.',
 ].join('\n');
@@ -61,6 +64,8 @@ export function buildAdequacyRequest(context: {
   registry: string;
   protocolBaselines: string;
   papers: string;
+  /** The results export's rows — real recorded numbers the judge must see. */
+  recordedRuns: string;
   now: number;
 }): { instruction: string; outputSchema: string; idempotencyKey: string } {
   const inputs = [
@@ -72,6 +77,9 @@ export function buildAdequacyRequest(context: {
     '',
     '## Ingested papers (titles/ids the baselines may cite)',
     context.papers,
+    '',
+    '## Recorded experiment rows (results export, JSON)',
+    context.recordedRuns,
     '',
     BASELINE_ADEQUACY_CONTRACT,
   ].join('\n');
