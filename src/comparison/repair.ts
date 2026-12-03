@@ -456,7 +456,23 @@ export async function planFix(
     };
   }
   if (await pathExists(join(worktreeDir, '.venv'))) {
-    return { kind: 'none', detail: 'venv already present; failure persists' };
+    const venvDir = join(worktreeDir, '.venv');
+    const healthy = await venvInterpreterRuns(venvDir);
+    const declared = await findRequirementsFile(worktreeDir);
+    if (!healthy || declared) {
+      // A broken venv keeps the original refusal: pip output must not paper
+      // over an interpreter that cannot run. A healthy venv with a
+      // requirements file also stops — the repo's own dependency list is
+      // what this venv is built from, and a failure that persists after it
+      // has nothing left to install; re-running the same satisfied install
+      // every round would burn the budget without changing the outcome.
+      return { kind: 'none', detail: 'venv already present; failure persists' };
+    }
+    // Healthy venv with no requirements file: the only reachable fix is
+    // inference — the venv may simply never have had this package (FedTGP
+    // ships no requirements and calmsize is absent from every install
+    // list). Refusing here made that fix unreachable for every round after
+    // the first, so fall through to the inference path below.
   }
   const requirements = await findRequirementsFile(worktreeDir);
   if (requirements) {
@@ -493,6 +509,19 @@ function venvPython(venvDir: string): string {
   return process.platform === 'win32'
     ? join(venvDir, 'Scripts', 'python.exe')
     : join(venvDir, 'bin', 'python');
+}
+
+/**
+ * True when the venv's interpreter actually runs. A directory named `.venv`
+ * is not a venv (mkdir-only layouts, half-created installs), and the
+ * existing-venv guard must keep refusing those — only a venv that can run
+ * python may fall through to the install paths, which reuse it.
+ */
+async function venvInterpreterRuns(venvDir: string): Promise<boolean> {
+  const python = venvPython(venvDir);
+  if (!(await pathExists(python))) return false;
+  const probe = await runRepairCommand([python, '-c', 'import sys'], venvDir, 15_000);
+  return probe.exitCode === 0;
 }
 
 function venvPathDir(venvDir: string): string {

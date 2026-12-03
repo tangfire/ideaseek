@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -137,6 +138,23 @@ describe('planFix with inference', () => {
       infer: async () => ({ packages: ['torch'], notes: '' }),
     });
     expect(plan.detail).toContain('venv already present');
+  });
+
+  it('reaches pip when the existing venv runs — a package it never had is not a broken venv', async () => {
+    // The guard's job is to stop a venv that cannot run from being papered
+    // over with pip output (test above). A venv that runs fine and simply
+    // never had this package — FedTGP ships no requirements and calmsize is
+    // absent from every install list — must fall through to inference:
+    // refusing here made the only viable fix unreachable, so every repair
+    // round after the first died with "venv already present; failure
+    // persists" on a module pip could have installed in seconds.
+    const dir = await repo(false);
+    execFileSync('python', ['-m', 'venv', join(dir, '.venv')], { stdio: 'ignore' });
+    const plan = await planFix(failure, dir, {
+      infer: async () => ({ packages: ['calmsize'], notes: 'imported by utils/mem_utils' }),
+    });
+    expect(plan.kind).toBe('venv-install-inferred');
+    expect(plan.packages).toEqual(['calmsize']);
   });
 
   it('says which piece is missing when there is neither a file nor a harness', async () => {
