@@ -60,13 +60,21 @@ export async function runComparisonOnce(
       ...(ideaScale ? { scale: ideaScale } : {}),
     });
 
-    const { ensureMethodVenv, venvEnv, repairStore } = await import('./repair.js');
+    const { ensureMethodVenv, venvEnv, repairStore, findRequirementsFile } = await import(
+      './repair.js'
+    );
     const { mergeRunEnv } = await import('../experiment/run-env.js');
     const worktreeDir = join(projectRoot, 'comparisons', methodId, 'worktree');
     try {
-      await ensureMethodVenv(worktreeDir, {
+      // Install the worktree's own requirements when it declares them —
+      // ensureMethodVenv installs nothing without an explicit source, which
+      // left fresh venvs empty and the run failing on the host interpreter.
+      const requirementsFile = await findRequirementsFile(worktreeDir);
+      const venv = await ensureMethodVenv(worktreeDir, {
         pipIndexUrl: runtime.config.runtime.pipIndexUrl,
+        ...(requirementsFile ? { requirementsFile } : {}),
       });
+      if (!venv.ok) throw new Error(venv.detail);
     } catch (error) {
       throw new IdeaseekError(
         'DEPENDENCY_NOT_MET',

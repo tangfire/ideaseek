@@ -328,7 +328,7 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-async function findRequirementsFile(worktreeDir: string): Promise<string | null> {
+export async function findRequirementsFile(worktreeDir: string): Promise<string | null> {
   for (const name of ['requirements.txt', 'requirements-locked.txt']) {
     if (await pathExists(join(worktreeDir, name))) return name;
   }
