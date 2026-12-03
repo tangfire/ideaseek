@@ -7,7 +7,7 @@ import { ensureDir } from '../core/atomic.js';
 import { runProcess } from '../core/proc.js';
 import { slugOf, type PlacementResult } from './place-figures.js';
 import { ablationNoOpGroups } from './results-export.js';
-import { nearChanceReason, readDistinctClasses } from '../idea/chance.js';
+import { nearChanceReason, readDistinctClassesForProject } from '../idea/chance.js';
 import type { Manuscript } from './write.js';
 
 /**
@@ -90,7 +90,13 @@ export function signalTierBlockers(
   if (!results || distinctClasses == null) return [];
   const ownAccuracy = results.rows
     .filter((row) => row.sourceKind === 'own' && row.status === 'succeeded')
-    .flatMap((row) => row.metrics.filter((metric) => metric.identifier.includes('accuracy')));
+    .flatMap((row) =>
+      row.metrics.filter(
+        (metric) =>
+          metric.identifier.includes('accuracy') &&
+          !/distribution|rounds|target/.test(metric.identifier),
+      ),
+    );
   if (ownAccuracy.length === 0) return [];
   const near = ownAccuracy.map((metric) => nearChanceReason(metric.value, distinctClasses, null));
   if (near.some((reason) => reason === null)) return [];
@@ -1063,7 +1069,13 @@ export async function compileManuscript(
     const tierBlockers = [
       ...evidenceTierBlockers(results, mainTexText),
       ...ablationNoopBlockers(results),
-      ...signalTierBlockers(results, await readDistinctClasses(root)),
+      ...signalTierBlockers(
+        results,
+        await readDistinctClassesForProject(
+          root,
+          results?.rows.find((row) => row.sourceKind === 'own')?.ideaId ?? undefined,
+        ),
+      ),
     ];
     if (tierBlockers.length > 0) {
       const report: CompileReport = {

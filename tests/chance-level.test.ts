@@ -4,11 +4,13 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { IdeaCard } from '../src/idea/card.js';
 import type { ExperimentSpec, RunResult } from '../src/experiment/spec.js';
+import { makeProjectDir } from './helpers.js';
 import {
   NEAR_CHANCE_FACTOR,
   distinctClassesFromDatasetCard,
   nearChanceReason,
   readDistinctClasses,
+  readDistinctClassesForProject,
 } from '../src/idea/chance.js';
 import { analyzeIdea, type AnalysisInput } from '../src/idea/analysis.js';
 import { EVIDENCE_STRENGTH_CONTRACT } from '../src/idea/evidence-strength.js';
@@ -200,5 +202,56 @@ describe('evidence-strength contract', () => {
   it('weighs chance-level signal entries', () => {
     expect(EVIDENCE_STRENGTH_CONTRACT).toContain('chance');
     expect(EVIDENCE_STRENGTH_CONTRACT).toContain('signal:');
+  });
+});
+
+describe('readDistinctClassesForProject', () => {
+  it("resolves the idea's configured corpus, not an ambiguous profile guess", async () => {
+    // Two registered datasets made the bare reader ambiguous (inputs:-style
+    // run ids never match data- profile ids), and the compile-side chance
+    // guard went silent exactly when multi-dataset arrived. The idea's own
+    // config data_path names the file; the profile whose source path ends
+    // with that basename is the run's dataset.
+    const dir = await makeProjectDir('chance-for-project');
+    await mkdir(join(dir, 'knowledge'), { recursive: true });
+    await writeFile(
+      join(dir, 'knowledge', 'dataset-card.json'),
+      JSON.stringify({
+        profiles: [
+          {
+            datasetSnapshotId: 'data-aaaa',
+            source: { path: 'datasets/ds-cifar100-train-00000-of-00001.parquet' },
+            columns: [{ name: 'class', distinct: 100 }],
+            labelCandidates: [],
+          },
+          {
+            datasetSnapshotId: 'data-bbbb',
+            // Windows-style absolute path: the split must handle backslashes
+            // or the guard silently goes null on real corpora.
+            source: { path: 'D:\\data\\datasets\\train-00000-of-00001.parquet' },
+            columns: [{ name: 'label', distinct: 10 }],
+            labelCandidates: [{ column: 'label', confidence: 0.9 }],
+          },
+        ],
+      }),
+      'utf8',
+    );
+    await mkdir(join(dir, 'ideas', 'idea-x', 'config'), { recursive: true });
+    await writeFile(
+      join(dir, 'ideas', 'idea-x', 'config', 'train.json'),
+      JSON.stringify({ data_path: 'datasets/train-00000-of-00001.parquet' }),
+      'utf8',
+    );
+    expect(await readDistinctClassesForProject(dir, 'idea-x')).toBe(10);
+    // No idea context and several profiles: no opinion, never a guess.
+    expect(await readDistinctClassesForProject(dir)).toBeNull();
+    // An idea whose config names no parquet stays silent too.
+    await mkdir(join(dir, 'ideas', 'idea-y', 'config'), { recursive: true });
+    await writeFile(
+      join(dir, 'ideas', 'idea-y', 'config', 'train.json'),
+      JSON.stringify({}),
+      'utf8',
+    );
+    expect(await readDistinctClassesForProject(dir, 'idea-y')).toBeNull();
   });
 });

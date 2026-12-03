@@ -11,6 +11,7 @@ export const NEAR_CHANCE_FACTOR = 1.5;
 
 interface DatasetCardProfile {
   datasetSnapshotId?: string;
+  source?: { path?: string };
   columns?: { name: string; distinct?: number }[];
   labelCandidates?: { column?: string }[];
 }
@@ -47,6 +48,85 @@ export function distinctClassesFromDatasetCard(
   return typeof distinct === 'number' && Number.isFinite(distinct) && distinct >= 2
     ? distinct
     : null;
+}
+
+/**
+ * Basename of a path with either separator — string splits only, so no
+ * regex escape can silently degrade to "split on slash only" and miss
+ * Windows paths (observed: the guard went silent on D:\... corpora).
+ */
+function lastPathSegment(value: string): string {
+  const afterBackslash = value.split('\\').pop() ?? value;
+  return afterBackslash.split('/').pop() ?? value;
+}
+
+/**
+ * The chance level for THIS project's runs: resolve the idea's configured
+ * corpus (config/train.json data_path) to the registered profile whose
+ * source path ends with the same basename.
+ *
+ * Run snapshot ids are inputs:<hash> while profiles are data-<file hash> —
+ * they never match textually — and with several registered datasets the
+ * single-profile fallback goes ambiguous (observed the moment CIFAR-100
+ * was linked: the compile-side chance guard went silent). The configured
+ * file is the only unambiguous tie to a profile; no idea context, no
+ * matching profile, or several profiles sharing a basename → no opinion.
+ */
+export async function readDistinctClassesForProject(
+  projectRoot: string,
+  ideaId?: string,
+): Promise<number | null> {
+  let card: { profiles?: DatasetCardProfile[] } | null = null;
+  try {
+    card = JSON.parse(
+      await readFile(join(projectRoot, 'knowledge', 'dataset-card.json'), 'utf8'),
+    ) as { profiles?: DatasetCardProfile[] };
+  } catch {
+    return null;
+  }
+  if (!card?.profiles || card.profiles.length === 0) return null;
+
+  let basename: string | null = null;
+  if (ideaId) {
+    try {
+      const raw = await readFile(
+        join(projectRoot, 'ideas', ideaId, 'config', 'train.json'),
+        'utf8',
+      );
+      const cfg = JSON.parse(raw) as { data_path?: unknown };
+      const configured = typeof cfg.data_path === 'string' ? cfg.data_path.trim() : '';
+      if (configured.toLowerCase().endsWith('.parquet')) {
+        basename = lastPathSegment(configured);
+      }
+    } catch {
+      // No config: fall through to the fallbacks below.
+    }
+  }
+  if (basename) {
+    const matches = card.profiles.filter(
+      (profile) => lastPathSegment(profile.source?.path ?? '') === basename,
+    );
+    if (matches.length === 1) {
+      const distinct = matches[0]!.columns?.find(
+        (column) => ['label', 'class', 'fine_label'].includes(column.name),
+      )?.distinct;
+      if (typeof distinct === 'number' && distinct >= 2) return distinct;
+    }
+    if (matches.length > 1) return null;
+  }
+  // Fallbacks: explicit single-profile opinion only.
+  if (card.profiles.length === 1) {
+    const only = card.profiles[0]!;
+    const candidates = [
+      only.labelCandidates?.[0]?.column,
+      'label',
+      'class',
+      'fine_label',
+    ].filter((name): name is string => typeof name === 'string' && name.length > 0);
+    const column = (only.columns ?? []).find((entry) => candidates.includes(entry.name));
+    if (typeof column?.distinct === 'number' && column.distinct >= 2) return column.distinct;
+  }
+  return null;
 }
 
 export async function readDistinctClasses(
