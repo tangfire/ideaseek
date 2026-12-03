@@ -2,7 +2,11 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildPaperResults, readPerSeedBySpec } from '../src/paper/results-export.js';
+import {
+  ablationNoOpGroups,
+  buildPaperResults,
+  readPerSeedBySpec,
+} from '../src/paper/results-export.js';
 
 /**
  * The export is what figures, tables and the manuscript cite, so it is the last
@@ -235,5 +239,24 @@ describe('structured scale and zero-variance flags', () => {
     // No log payload → no perSeed field (absent, not empty).
     const bare = buildPaperResults([entry], 1_760_000_000_000, {});
     expect(bare.rows[0]!.perSeed).toBeUndefined();
+  });
+});
+
+describe('ablationNoOpGroups', () => {
+  it('finds groups where ablations are indistinguishable from the main run', () => {
+    const groups = ablationNoOpGroups([
+      { specIds: ['idea-x', 'idea-x-abl-a', 'idea-x-abl-b'], metrics: ['acc'] },
+      { specIds: ['idea-x-abl-c', 'idea-x-abl-d'], metrics: ['acc'] },
+      { specIds: ['idea-a', 'idea-b'], metrics: ['acc'] },
+    ]);
+    // Only the group touching BOTH sides is the I26 signature; ablations
+    // colliding with each other can be a real mathematical coincidence.
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.specIds).toContain('idea-x');
+  });
+
+  it('stays silent without ablation rows or without groups', () => {
+    expect(ablationNoOpGroups([])).toEqual([]);
+    expect(ablationNoOpGroups([{ specIds: ['idea-a', 'idea-b'], metrics: [] }])).toEqual([]);
   });
 });

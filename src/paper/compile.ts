@@ -6,6 +6,7 @@ import { redactSecrets } from '../core/redact.js';
 import { ensureDir } from '../core/atomic.js';
 import { runProcess } from '../core/proc.js';
 import { slugOf, type PlacementResult } from './place-figures.js';
+import { ablationNoOpGroups } from './results-export.js';
 import { nearChanceReason, readDistinctClasses } from '../idea/chance.js';
 import type { Manuscript } from './write.js';
 
@@ -58,11 +59,7 @@ export function ablationNoopBlockers(
   results: { identicalValueGroups?: { specIds: string[] }[] } | null,
 ): string[] {
   if (!results) return [];
-  const isAblation = (specId: string): boolean => specId.includes('-abl-');
-  const collided = (results.identicalValueGroups ?? []).filter((group) => {
-    const ids = group.specIds ?? [];
-    return ids.some((id) => isAblation(id)) && ids.some((id) => !isAblation(id));
-  });
+  const collided = ablationNoOpGroups(results.identicalValueGroups ?? []);
   if (collided.length === 0) return [];
   return [
     `ablation rows are byte-identical to the main run (${collided[0]!.specIds.join(', ')}) — ` +

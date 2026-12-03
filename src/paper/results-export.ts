@@ -266,6 +266,22 @@ export async function readPaperResults(root: string): Promise<PaperResultsExport
 }
 
 /** Write the export and return it, so callers can report rows and the path. */
+/**
+ * The I26 signature at export time: a value group that touches BOTH the
+ * main run and its ablations means the entry ignored `--ablate`. Groups
+ * among ablations alone are left alone — two removals can coincide for
+ * real mathematical reasons.
+ */
+export function ablationNoOpGroups(
+  groups: { specIds: string[]; metrics?: string[] }[],
+): { specIds: string[]; metrics?: string[] }[] {
+  const isAblation = (specId: string): boolean => specId.includes('-abl-');
+  return groups.filter((group) => {
+    const ids = group.specIds ?? [];
+    return ids.some((id) => isAblation(id)) && ids.some((id) => !isAblation(id));
+  });
+}
+
 export async function exportPaperResults(
   root: string,
   entries: { spec: SpecSource; result: ResultSource | null }[],

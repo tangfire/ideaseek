@@ -436,6 +436,17 @@ export function registerPaperCommand(program: Command): void {
                 `    ${group.specIds.join(', ')} → ${group.metrics.length} 项指标逐位相同\n`,
               );
             }
+            const { ablationNoOpGroups } = await import('../paper/results-export.js');
+            const noOpGroups = ablationNoOpGroups(exported.identicalValueGroups);
+            if (noOpGroups.length > 0) {
+              process.stdout.write(
+                `  错误：消融与主体运行数值逐位相同（${noOpGroups
+                  .map((group) => group.specIds.join(', '))
+                  .join(' | ')}）——入口很可能忽略了 --ablate（缺陷 I26）；` +
+                  'paper compile 会因此拦下编译。修复：让 ideas/*/src 的入口解析 --ablate ' +
+                  '并回显其 id，重跑 ideaseek idea ablate <ideaId>（旧的全等记录保留为缺陷历史）。\n',
+              );
+            }
             process.stdout.write(
               '  含义：消融脚本很可能没有真的应用它的开关（或者复用了旧结果），' +
                 '这不是一张消融表能支持的结论；核对 ideas/*/src 里的开关实现后重跑。\n',
