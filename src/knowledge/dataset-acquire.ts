@@ -154,6 +154,24 @@ export function safeFilename(url: string): string {
   return assertSafeFilename(last);
 }
 
+/**
+ * HF shards share basenames across datasets — train-00000-of-00001.parquet is
+ * every dataset's first shard — so a flat staging dir makes the second
+ * acquisition refuse with ALREADY_COMMITTED against the first dataset's file.
+ * Stage under the candidate id so two acquisitions never fight over a path.
+ */
+export function candidateStagedFilename(candidateId: string, url: string): string {
+  const base = safeFilename(url);
+  // Candidate ids are slugs; strip dots so no ".." segment can survive into
+  // a staged path (assertSafeFilename rejects dot-prefixed names anyway).
+  const id = candidateId
+    .replace(/[^A-Za-z0-9_-]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (!id) return base;
+  return base.startsWith(`${id}-`) ? base : `${id}-${base}`;
+}
+
 async function defaultFetch(
   url: string,
   init: { redirect: 'manual'; signal: AbortSignal; headers?: Record<string, string> },

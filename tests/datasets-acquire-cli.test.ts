@@ -196,7 +196,9 @@ describe('ideaseek datasets acquire (gates)', () => {
 
   it('passes the leftover .part gate only with --resume', async () => {
     const dir = await project([makeCandidate(granted)]);
-    await writeFile(join(dir, 'datasets', 'PACS.zip.part'), 'x', 'utf8');
+    // Staged names are candidate-scoped (HF shard basenames collide), so the
+    // leftover partial lives under the candidate-prefixed file.
+    await writeFile(join(dir, 'datasets', 'ds-pacs-PACS.zip.part'), 'x', 'utf8');
     const blocked = await runCli(dir, ['datasets', 'acquire', 'ds-pacs', '--timeout-ms', '3000']);
     expect(blocked.stderr + blocked.stdout).toContain('leftover partial');
     const resumed = await runCli(dir, [

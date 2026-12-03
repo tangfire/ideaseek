@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   acquireDataset,
+  candidateStagedFilename,
   safeFilename,
   safeUrl,
   type AcquireResponse,
@@ -458,5 +459,28 @@ describe('resuming an interrupted download (resume)', () => {
     expect(from).toBe('bytes=8-');
     expect(done.sha256).toBe(sha256Of('hello world'));
     expect(await readFile(done.path, 'utf8')).toBe('hello world');
+  });
+});
+
+describe('candidateStagedFilename', () => {
+  const shardUrl =
+    'https://hf-mirror.com/datasets/uoft-cs/cifar100/resolve/main/cifar100/train-00000-of-00001.parquet';
+
+  it('scopes the staged name to the candidate so HF basename collisions never overwrite', () => {
+    // train-00000-of-00001.parquet is EVERY HF dataset's first shard: a flat
+    // staging dir made the second acquisition refuse with ALREADY_COMMITTED
+    // against the first dataset's file.
+    const cifar100 = candidateStagedFilename('ds-cifar100', shardUrl);
+    const cifar10 = candidateStagedFilename('ds-cifar10', shardUrl);
+    expect(cifar100).toBe('ds-cifar100-train-00000-of-00001.parquet');
+    expect(cifar10).toBe('ds-cifar10-train-00000-of-00001.parquet');
+    expect(cifar100).not.toBe(cifar10);
+  });
+
+  it('sanitizes the candidate id and never double-prefixes', () => {
+    expect(candidateStagedFilename('ds/../evil id', 'https://x.test/a.zip')).toBe(
+      'ds-evil-id-a.zip',
+    );
+    expect(candidateStagedFilename('ds-a', 'https://x.test/ds-a-a.zip')).toBe('ds-a-a.zip');
   });
 });

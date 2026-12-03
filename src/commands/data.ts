@@ -9,7 +9,11 @@ import { isContentHash, sha256OfFile, type ContentHash } from '../core/hash.js';
 import { writeFileAtomic } from '../core/atomic.js';
 import type { SliceScale, DatasetSlice } from '../experiment/slices.js';
 import { profileFederatedDataset } from '../knowledge/federated.js';
-import { acquireDataset, formatBytes } from '../knowledge/dataset-acquire.js';
+import {
+  acquireDataset,
+  candidateStagedFilename,
+  formatBytes,
+} from '../knowledge/dataset-acquire.js';
 import {
   imageProfileToDatasetProfile,
   profileImages,
@@ -1587,6 +1591,8 @@ export function registerDataCommand(program: Command): void {
 
             const acquired = await acquireDataset({
               url: candidate.access.url,
+              // Candidate-scoped: HF shard basenames collide across datasets.
+              filename: candidateStagedFilename(candidateId, candidate.access.url),
               destDir: resolve(root, runtime.config.inputs.datasetsDir),
               maxBytes: Math.floor(maxGib * 1024 * 1024 * 1024),
               timeoutMs,
