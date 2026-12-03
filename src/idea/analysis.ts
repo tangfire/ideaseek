@@ -1,6 +1,7 @@
 import type { ExperimentSpec, RunFailureCategory, RunResult } from '../experiment/spec.js';
 import { metricIdentifier, unitViolation } from '../core/metric-id.js';
 import { declaredUnitFor, type DeclaredMetric } from '../core/metric-id.js';
+import { nearChanceReason } from './chance.js';
 import type { IdeaCard } from './card.js';
 import type { IdeaRunStatus } from './workspace.js';
 
@@ -214,6 +215,12 @@ export interface AnalysisInput {
    */
   unitProblems?: string[];
   /**
+   * Label cardinality from the registered dataset profile — the mechanical
+   * basis for the at-chance signal rule (src/idea/chance.ts). Null when no
+   * profile is registered: no profile means no chance opinion, never a guess.
+   */
+  distinctClasses?: number | null;
+  /**
    * In-run controls that WERE measured and recorded, but under a metric label
    * that does not denote the primary metric — so they cannot be ranked. They
    * must still be reported: "no baseline available" and "a control exists that
@@ -336,6 +343,18 @@ export function analyzeIdea(input: AnalysisInput): IdeaAnalysis {
 
   // Coverage bookkeeping (multi-dataset / multi-seed / multi-scale support).
   const missing: string[] = [];
+  // Signal guard: a main that sits at the dataset's chance level compares
+  // noise, and every downstream layer (this ladder, evidence-strength, paper
+  // compile) reads the same mechanical entry.
+  if (input.main && primary) {
+    const chanceReason = nearChanceReason(
+      metricValue(input.main.result, primary.name),
+      input.distinctClasses ?? null,
+      declaredUnitFor(primary.name, input.declaredProtocolMetrics, input.declaredPrimary ?? null)
+        .unit,
+    );
+    if (chanceReason) missing.push(chanceReason);
+  }
   if (input.scalesRun.length < 2) {
     missing.push(
       `scales: ran ${input.scalesRun.join(',') || 'none'}; need smoke AND quick/standard`,

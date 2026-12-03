@@ -6,6 +6,7 @@ import { redactSecrets } from '../core/redact.js';
 import { ensureDir } from '../core/atomic.js';
 import { runProcess } from '../core/proc.js';
 import { slugOf, type PlacementResult } from './place-figures.js';
+import { nearChanceReason, readDistinctClasses } from '../idea/chance.js';
 import type { Manuscript } from './write.js';
 
 /**
@@ -67,6 +68,40 @@ export function ablationNoopBlockers(
     `ablation rows are byte-identical to the main run (${collided[0]!.specIds.join(', ')}) — ` +
       'the entry ignored --ablate (bug I26): make the entry parse --ablate, rerun ' +
       'ideaseek idea ablate <ideaId>, then rerun ideaseek paper compile',
+  ];
+}
+
+/**
+ * A paper whose own-method accuracies all sit at the dataset's chance level
+ * compares noise: no learning signal, so no comparison claim can stand. The
+ * chance comes from the registered dataset profile (label cardinality) —
+ * without a profile this function has no opinion and stays silent, exactly
+ * like the analysis-side signal rule (src/idea/chance.ts).
+ */
+export function signalTierBlockers(
+  results: {
+    rows: {
+      specId?: string;
+      sourceKind: string;
+      status: string;
+      scale?: string;
+      metrics: { name?: string; identifier: string; value: number }[];
+    }[];
+  } | null,
+  distinctClasses: number | null,
+): string[] {
+  if (!results || distinctClasses == null) return [];
+  const ownAccuracy = results.rows
+    .filter((row) => row.sourceKind === 'own' && row.status === 'succeeded')
+    .flatMap((row) => row.metrics.filter((metric) => metric.identifier.includes('accuracy')));
+  if (ownAccuracy.length === 0) return [];
+  const near = ownAccuracy.map((metric) => nearChanceReason(metric.value, distinctClasses, null));
+  if (near.some((reason) => reason === null)) return [];
+  return [
+    `all own-method accuracy values sit at/near chance (${ownAccuracy
+      .map((metric) => metric.value)
+      .join(', ')} vs 1/${distinctClasses} classes) — the run shows no learning signal: ` +
+      'fix the training pipeline, add seeds, or drop the comparison before compiling',
   ];
 }
 
@@ -1024,6 +1059,7 @@ export async function compileManuscript(
     const tierBlockers = [
       ...evidenceTierBlockers(results, mainTexText),
       ...ablationNoopBlockers(results),
+      ...signalTierBlockers(results, await readDistinctClasses(root)),
     ];
     if (tierBlockers.length > 0) {
       const report: CompileReport = {

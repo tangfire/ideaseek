@@ -19,6 +19,7 @@ import {
   type IdeaAnalysis,
 } from './analysis.js';
 import { hashIdeaSource, ideaDir, loadIdeaCard, loadWorkspaceMeta } from './workspace.js';
+import { readDistinctClasses } from './chance.js';
 
 /**
  * Result Analyst gathering layer: assembles baseline results, the idea's main
@@ -655,6 +656,10 @@ export async function collectAnalysisInput(
     ideaByScale,
     scalesRun: [...scales].sort(),
     datasetsRun: [...datasets].sort(),
+    distinctClasses: await readDistinctClasses(
+      projectRoot,
+      main?.spec.dataSnapshotId ?? null,
+    ),
     seedsCount: observedSeeds.size,
     observedSeeds: observedSeeds.size,
     zeroVariance,

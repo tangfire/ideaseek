@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ablationNoopBlockers,
   assembleLaTeXProject,
+  signalTierBlockers,
   classifyCompileFailure,
   evidenceTierBlockers,
   extractPageCount,
@@ -775,5 +776,51 @@ describe('ablationNoopBlockers', () => {
       ),
     ).toEqual([]);
     expect(ablationNoopBlockers(null)).toEqual([]);
+  });
+});
+
+describe('signalTierBlockers', () => {
+  const results = (values: number[]) => ({
+    rows: [
+      {
+        specId: 'idea-x',
+        sourceKind: 'own',
+        status: 'succeeded',
+        scale: 'quick',
+        metrics: values.map((value) => ({
+          identifier: 'average-test-accuracy',
+          value,
+        })),
+      },
+    ],
+  });
+
+  it('blocks when every own accuracy value sits at/near chance', () => {
+    const blockers = signalTierBlockers(results([14.58, 13.5]), 10);
+    expect(blockers).toHaveLength(1);
+    expect(blockers[0]).toContain('chance');
+    expect(blockers[0]).toContain('14.58');
+  });
+
+  it('stays silent above the band, without a dataset profile, or without accuracy', () => {
+    expect(signalTierBlockers(results([70, 65]), 10)).toEqual([]);
+    expect(signalTierBlockers(results([14.58]), null)).toEqual([]);
+    expect(signalTierBlockers(null, 10)).toEqual([]);
+    expect(
+      signalTierBlockers(
+        {
+          rows: [
+            {
+              specId: 'idea-x',
+              sourceKind: 'own',
+              status: 'succeeded',
+              scale: 'quick',
+              metrics: [{ identifier: 'loss', value: 0.1 }],
+            },
+          ],
+        },
+        10,
+      ),
+    ).toEqual([]);
   });
 });
