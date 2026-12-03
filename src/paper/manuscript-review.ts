@@ -25,6 +25,14 @@ export interface ManuscriptReviewIssue {
   location: string;
 }
 
+export interface ManuscriptReviewVote {
+  slot: string;
+  ok: boolean;
+  verdict?: 'pass' | 'revise';
+  issueCount?: number;
+  error?: string;
+}
+
 export interface ManuscriptReviewResult {
   contract: string;
   verdict: 'pass' | 'revise';
@@ -32,6 +40,8 @@ export interface ManuscriptReviewResult {
   summary: string;
   generatedAt: number;
   inputsHash: string;
+  /** Which samples this verdict came from — one call flips, votes do not. */
+  votes?: ManuscriptReviewVote[];
 }
 
 export function manuscriptReviewPath(root: string): string {
@@ -251,6 +261,44 @@ export async function buildManuscriptReviewRequest(root: string): Promise<{
     instruction,
     outputSchema: MANUSCRIPT_REVIEW_SCHEMA,
     idempotencyKey: `manuscript-review:${sha256Of(instruction)}`,
+  };
+}
+
+/**
+ * One model sample of a review can flip on the same manuscript; a majority
+ * does not. Ties resolve to revise — a split review never silently passes —
+ * and a revise majority unions every slot's issues (deduplicated by
+ * location+detail, stronger severity kept), so no finding a judge made is
+ * lost. A pass majority carries no issues: the blocking verdicts were
+ * overruled by the vote, which is what voting means.
+ */
+export function majorityVoteReview(
+  samples: { verdict: 'pass' | 'revise'; issues: ManuscriptReviewIssue[]; summary: string }[],
+): { verdict: 'pass' | 'revise'; issues: ManuscriptReviewIssue[]; summary: string } | null {
+  if (samples.length === 0) return null;
+  const reviseCount = samples.filter((sample) => sample.verdict === 'revise').length;
+  const verdict: 'pass' | 'revise' = reviseCount * 2 >= samples.length ? 'revise' : 'pass';
+  if (verdict === 'pass') {
+    return {
+      verdict: 'pass',
+      issues: [],
+      summary: samples.find((sample) => sample.verdict === 'pass')!.summary,
+    };
+  }
+  const merged = new Map<string, ManuscriptReviewIssue>();
+  for (const sample of samples) {
+    for (const issue of sample.issues) {
+      const key = `${issue.location} ${issue.detail}`;
+      const existing = merged.get(key);
+      if (!existing || (issue.severity === 'blocking' && existing.severity !== 'blocking')) {
+        merged.set(key, issue);
+      }
+    }
+  }
+  return {
+    verdict: 'revise',
+    issues: [...merged.values()],
+    summary: samples.find((sample) => sample.verdict === 'revise')?.summary ?? samples[0]!.summary,
   };
 }
 

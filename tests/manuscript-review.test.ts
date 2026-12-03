@@ -1,11 +1,15 @@
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { CLI_BIN, makeProjectDir, openRuntime } from './helpers.js';
 import {
   buildManuscriptReviewRequest,
+  majorityVoteReview,
   parseManuscriptReviewOutput,
+  writeManuscriptReview,
+  manuscriptReviewPath,
 } from '../src/paper/manuscript-review.js';
 
 /**
@@ -286,4 +290,76 @@ describe('manuscript-review contract', () => {
     expect(onDisk.contract).toBe('manuscript-review-v1');
     expect(onDisk.verdict).toBe('pass');
   }, 300_000);
+});
+
+describe('majority vote over review samples', () => {
+  const sample = (verdict: 'pass' | 'revise', issues: unknown[] = [], summary = 's') =>
+    ({ verdict, issues, summary }) as ReturnType<typeof parseManuscriptReviewOutput>;
+
+  it('takes the majority verdict and unions revise issues without duplicates', () => {
+    const blocking = {
+      severity: 'blocking',
+      detail: 'table numbers contradict section 4',
+      location: 'Table 1',
+    };
+    const minor = { severity: 'minor', detail: 'rounding differs', location: 'Experiments' };
+    const voted = majorityVoteReview([
+      sample('revise', [blocking]),
+      sample('revise', [blocking, minor], 'second'),
+      sample('pass', [], 'third'),
+    ]);
+    expect(voted?.verdict).toBe('revise');
+    expect(voted?.issues).toHaveLength(2);
+    // Same location+detail with different severity collapses to the stronger.
+    const upgraded = majorityVoteReview([
+      sample('revise', [{ ...blocking, severity: 'minor' }]),
+      sample('revise', [blocking]),
+      sample('revise', [blocking]),
+    ]);
+    expect(upgraded?.issues).toEqual([blocking]);
+  });
+
+  it('resolves an even split to revise — a tied review never silently passes', () => {
+    const voted = majorityVoteReview([sample('pass', [], 'a'), sample('revise', [], 'b')]);
+    expect(voted?.verdict).toBe('revise');
+    expect(majorityVoteReview([])).toBeNull();
+  });
+
+  it('pass majority keeps issues empty and one pass summary', () => {
+    const voted = majorityVoteReview([
+      sample('pass', [], 'first'),
+      sample('pass', [], 'second'),
+      sample('revise', [{ severity: 'minor', detail: 'x', location: 'Intro' }]),
+    ]);
+    expect(voted?.verdict).toBe('pass');
+    expect(voted?.issues).toEqual([]);
+    expect(voted?.summary).toBe('first');
+  });
+
+  it('records the votes in the written artifact', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'review-votes-'));
+    try {
+      await writeManuscriptReview(
+        dir,
+        {
+          verdict: 'pass',
+          issues: [],
+          summary: 'ok',
+          votes: [
+            { slot: 'call1', ok: true, verdict: 'pass', issueCount: 0 },
+            { slot: 'call2', ok: false, error: 'parse failed' },
+          ],
+        },
+        'manuscript-review:sha256:fixture',
+        1_760_000_000_000,
+      );
+      const stored = JSON.parse(await readFile(manuscriptReviewPath(dir), 'utf8')) as {
+        votes?: { slot: string; ok: boolean }[];
+      };
+      expect(stored.votes).toHaveLength(2);
+      expect(stored.votes?.[1]?.ok).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

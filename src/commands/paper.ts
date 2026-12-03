@@ -912,25 +912,103 @@ export function registerPaperCommand(program: Command): void {
             try {
               const {
                 buildManuscriptReviewRequest,
+                majorityVoteReview,
                 parseManuscriptReviewOutput,
                 writeManuscriptReview,
               } = await import('../paper/manuscript-review.js');
               const request = await buildManuscriptReviewRequest(root);
-              const result = await harness.runTask({
-                runId: 'paper-manuscript-review',
-                taskId: 'manuscript-review',
-                profile: 'paper-planner',
-                instruction: request.instruction,
-                inputs: [{ kind: 'text', name: 'manuscript', content: request.instruction }],
-                outputSchema: request.outputSchema,
-                budget: { timeoutMs: 180_000, maxOutputTokens: 6_144 },
-                idempotencyKey: request.idempotencyKey,
-              });
-              const parsed = parseManuscriptReviewOutput(result.output);
-              await writeManuscriptReview(root, parsed, request.idempotencyKey, Date.now());
-              report.manuscriptReview = parsed;
+              type ParsedReview = ReturnType<typeof parseManuscriptReviewOutput>;
+              const votes: {
+                slot: string;
+                ok: boolean;
+                verdict?: 'pass' | 'revise';
+                issueCount?: number;
+                error?: string;
+              }[] = [];
+              const samples: ParsedReview[] = [];
+              const runOnce = async (suffix: string, feedback: string): Promise<string> => {
+                const result = await harness.runTask({
+                  runId: 'paper-manuscript-review',
+                  taskId: 'manuscript-review',
+                  profile: 'paper-planner',
+                  instruction: feedback ? `${request.instruction}${feedback}` : request.instruction,
+                  inputs: [{ kind: 'text', name: 'manuscript', content: request.instruction }],
+                  outputSchema: request.outputSchema,
+                  budget: { timeoutMs: 180_000, maxOutputTokens: 6_144 },
+                  idempotencyKey: `${request.idempotencyKey}${suffix}`,
+                });
+                return result.output;
+              };
+              // Slot 1: up to three parse attempts (the paper-figure bounded
+              // correction loop). A parse failure feeds the validator's own
+              // words back with a fresh idempotency key instead of silently
+              // dropping the review.
+              let feedback = '';
+              for (let attempt = 1; attempt <= 3 && samples.length === 0; attempt += 1) {
+                const suffix = attempt === 1 ? '' : `:r${attempt}`;
+                const slot = attempt === 1 ? 'call1' : `call1-r${attempt}`;
+                try {
+                  const parsed = parseManuscriptReviewOutput(await runOnce(suffix, feedback));
+                  samples.push(parsed);
+                  votes.push({
+                    slot,
+                    ok: true,
+                    verdict: parsed.verdict,
+                    issueCount: parsed.issues.length,
+                  });
+                } catch (error) {
+                  const message = (error as Error).message.slice(0, 400);
+                  votes.push({ slot, ok: false, error: message });
+                  feedback =
+                    `\n\n## your previous answer was rejected by the platform (attempt ${attempt})\n` +
+                    message;
+                }
+              }
+              // Two more samples make the verdict a majority. Cost bound:
+              // three calls in the normal case, five when slot 1 needed
+              // retries — never an open-ended loop.
+              if (samples.length > 0) {
+                const extra = [
+                  ['call2', ':m2'],
+                  ['call3', ':m3'],
+                ] as const;
+                for (const [slot, suffix] of extra) {
+                  try {
+                    const parsed = parseManuscriptReviewOutput(await runOnce(suffix, ''));
+                    samples.push(parsed);
+                    votes.push({
+                      slot,
+                      ok: true,
+                      verdict: parsed.verdict,
+                      issueCount: parsed.issues.length,
+                    });
+                  } catch (error) {
+                    votes.push({ slot, ok: false, error: (error as Error).message.slice(0, 400) });
+                  }
+                }
+              }
+              const aggregated = majorityVoteReview(samples);
+              if (aggregated) {
+                await writeManuscriptReview(
+                  root,
+                  { ...aggregated, votes },
+                  request.idempotencyKey,
+                  Date.now(),
+                );
+                report.manuscriptReview = aggregated;
+                report.reviewStatus = samples.length >= 3 ? 'majority' : 'single';
+              } else {
+                report.manuscriptReview = null;
+                report.reviewStatus = 'unstable';
+                const lastError =
+                  [...votes].reverse().find((vote) => vote.error)?.error ?? 'no sample parsed';
+                process.stderr.write(
+                  `  ! manuscript review could not be parsed after retries (the build stands): ${lastError.slice(0, 200)}\n`,
+                );
+              }
             } catch (error) {
               report.manuscriptReview = null;
+              report.reviewStatus = 'unstable';
               process.stderr.write(
                 `  ! manuscript review unavailable (the build stands): ${(error as Error).message.slice(0, 160)}\n`,
               );

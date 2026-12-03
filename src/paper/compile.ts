@@ -222,6 +222,13 @@ export interface CompileReport {
     issues: { severity: string; detail: string; location: string }[];
     summary: string;
   } | null;
+  /**
+   * How the verdict was reached: 'majority' — three samples agreed (or a
+   * tie resolved to revise); 'single' — later samples failed to parse so
+   * only one existed; 'unstable' — no sample parsed (review absent, build
+   * stands). Recorded so a flipping reviewer is visible in the report.
+   */
+  reviewStatus?: 'majority' | 'single' | 'unstable';
 }
 
 /** Venue → vendored template file (only what aris-skills actually ships). */
