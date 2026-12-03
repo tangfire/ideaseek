@@ -47,6 +47,29 @@ export function evidenceTierBlockers(
   return [];
 }
 
+/**
+ * A group where the main run and its ablations share one fingerprint means
+ * the entry ignored `--ablate` (bug I26): the "ablation study" is noise, so
+ * the paper cannot compile on it. Groups among ablations alone are left to
+ * the analysis layer — two removals can coincide for real reasons.
+ */
+export function ablationNoopBlockers(
+  results: { identicalValueGroups?: { specIds: string[] }[] } | null,
+): string[] {
+  if (!results) return [];
+  const isAblation = (specId: string): boolean => specId.includes('-abl-');
+  const collided = (results.identicalValueGroups ?? []).filter((group) => {
+    const ids = group.specIds ?? [];
+    return ids.some((id) => isAblation(id)) && ids.some((id) => !isAblation(id));
+  });
+  if (collided.length === 0) return [];
+  return [
+    `ablation rows are byte-identical to the main run (${collided[0]!.specIds.join(', ')}) — ` +
+      'the entry ignored --ablate (bug I26): make the entry parse --ablate, rerun ' +
+      'ideaseek idea ablate <ideaId>, then rerun ideaseek paper compile',
+  ];
+}
+
 export function findUnplacedFigures(
   mainTexText: string,
   plan: {
@@ -997,7 +1020,11 @@ export async function compileManuscript(
   // evidence compiles only when the manuscript carries the tier statement.
   {
     const { readPaperResults } = await import('./results-export.js');
-    const tierBlockers = evidenceTierBlockers(await readPaperResults(root), mainTexText);
+    const results = await readPaperResults(root);
+    const tierBlockers = [
+      ...evidenceTierBlockers(results, mainTexText),
+      ...ablationNoopBlockers(results),
+    ];
     if (tierBlockers.length > 0) {
       const report: CompileReport = {
         status: 'blocked',

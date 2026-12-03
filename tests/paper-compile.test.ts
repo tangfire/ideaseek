@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  ablationNoopBlockers,
   assembleLaTeXProject,
   classifyCompileFailure,
   evidenceTierBlockers,
@@ -741,4 +742,38 @@ describe('paper compile refuses a figure a human rejected (e2e)', () => {
     // TeX situation, which this suite does not pretend to control.
     expect(after.blockers.join(' ')).not.toContain('review-figure');
   }, 300_000);
+});
+
+describe('ablationNoopBlockers', () => {
+  const resultsWith = (groups: { specIds: string[]; metrics: string[] }[]) => ({
+    rows: [
+      { specId: 'idea-x', sourceKind: 'own', status: 'succeeded', scale: 'quick' },
+    ],
+    identicalValueGroups: groups,
+  });
+
+  it('blocks when ablation rows are indistinguishable from the main run', () => {
+    // I26 signature: the main run and its ablations share one fingerprint,
+    // so the entry ignored --ablate and the "ablation study" is noise.
+    const blockers = ablationNoopBlockers(
+      resultsWith([
+        { specIds: ['idea-x', 'idea-x-abl-no-atlas', 'idea-x-abl-no-translator'], metrics: ['acc'] },
+      ]),
+    );
+    expect(blockers).toHaveLength(1);
+    expect(blockers[0]).toContain('ablation');
+    expect(blockers[0]).toContain('--ablate');
+  });
+
+  it('stays silent when the ablation group differs from the main run', () => {
+    // Legitimate partial collisions among ablations alone are real findings.
+    expect(
+      ablationNoopBlockers(
+        resultsWith([
+          { specIds: ['idea-x-abl-a', 'idea-x-abl-b'], metrics: ['acc'] },
+        ]),
+      ),
+    ).toEqual([]);
+    expect(ablationNoopBlockers(null)).toEqual([]);
+  });
 });

@@ -4,6 +4,7 @@ import { ensureDir, writeFileAtomic } from '../core/atomic.js';
 import { classifyRepairFailure, runRepairCommand, writeRepairLog } from '../comparison/repair.js';
 import { metricIdentifier, metricUnit, unitViolation } from '../core/metric-id.js';
 import { hashIdeaSource, ideaDir, loadIdeaCard, loadWorkspaceMeta } from './workspace.js';
+import { deriveAblations } from './analysis.js';
 import type { IdeaCard } from './card.js';
 
 /**
@@ -588,6 +589,10 @@ export interface ScaffoldResult {
 }
 
 export function scaffoldFiles(card: IdeaCard): { path: string; content: string }[] {
+  // Bug I26: the platform appends --ablate <id> to every ablation command, so
+  // the scaffolded entries must parse argv — an entry that ignores the flag
+  // runs the full mechanism for every variant and registers identical rows.
+  const ablationIds = deriveAblations(card).map((entry) => entry.ablationId);
   const trainPy = `"""Idea training entry (scaffold).
 
 Quick/standard experiments only — full training runs via experiment handoff.
@@ -595,6 +600,7 @@ Replace this stub with the real implementation (Code Implementer).
 Read data through dataset_ref.resolve(cfg["dataset_ref"]) so the same code runs
 on any host; see src/dataset_ref.py and docs/DATA_CONTRACTS.md §RunEnv.
 """
+import argparse
 import json
 import os
 import sys
@@ -611,11 +617,24 @@ def load_config(path=None):
 
 
 def main(argv=None):
+    parser = argparse.ArgumentParser(description="Idea training entry (scaffold)")
+    parser.add_argument("--scale", default=None, help="data scale the platform requested")
+    parser.add_argument(
+        "--ablate",
+        default=None,
+        choices=${JSON.stringify(ablationIds)},
+        help="declared ablation id (the platform appends this per variant)",
+    )
+    # parse_known_args: checkpoint/resume flags are appended by the runner and
+    # must never break the entry (docs contract), while --ablate still has to
+    # validate against the declared ids.
+    args, _unknown = parser.parse_known_args(argv)
     cfg = load_config()
     print(json.dumps({
         "idea_id": cfg.get("idea_id", "${card.ideaId}"),
         "status": "scaffold-not-implemented",
-        "scale": cfg.get("data_scale", "smoke"),
+        "scale": args.scale or cfg.get("data_scale", "smoke"),
+        "ablate": args.ablate,
         "metrics": [m["name"] if isinstance(m, dict) else str(m) for m in cfg.get("metrics", [])],
     }))
     return 0
@@ -754,15 +773,30 @@ if __name__ == "__main__":
 `;
 
   const smokePy = `"""Smoke micro-run: synthetic only — no training, no GPU, no full data."""
+import argparse
 import json
 import sys
 
 from check_metrics import compute_metrics
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Smoke micro-run")
+    parser.add_argument("--scale", default=None, help="data scale the platform requested")
+    parser.add_argument(
+        "--ablate",
+        default=None,
+        choices=${JSON.stringify(ablationIds)},
+        help="declared ablation id (the platform appends this per variant)",
+    )
+    args, _unknown = parser.parse_known_args(argv)
     metrics = compute_metrics()
-    print(json.dumps({"metrics": metrics, "synthetic": True, "steps": 2}))
+    print(json.dumps({
+        "metrics": metrics,
+        "synthetic": True,
+        "steps": 2,
+        "ablate": args.ablate,
+    }))
     return 0
 
 

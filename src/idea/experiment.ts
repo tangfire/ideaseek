@@ -437,6 +437,8 @@ export interface SpecExecResult {
   startedAt: number;
   finishedAt: number;
   logRef: string;
+  /** Echo of --ablate from the entry's JSON line, when present. */
+  ablateEcho?: string | null;
 }
 
 /**
@@ -593,7 +595,7 @@ export async function executeSpecRun(
   // built, so the comparison cannot drift from the command actually executed.
   const scaleFlagAt = command.indexOf('--scale');
   const requestedScale = scaleFlagAt >= 0 ? (command[scaleFlagAt + 1] ?? '') : '';
-  const { metrics, baselines, parseFailure } = parseMetricsOutput(
+  const { metrics, baselines, parseFailure, ablateEcho } = parseMetricsOutput(
     run.out,
     run.exitCode,
     run.timedOut,
@@ -702,6 +704,7 @@ export async function executeSpecRun(
     succeeded: finalSucceeded,
     metrics,
     ...(baselines.length > 0 ? { baselines } : {}),
+    ...(ablateEcho ? { ablateEcho } : {}),
     failure: finalFailure,
     startedAt,
     finishedAt: Date.now(),
@@ -729,6 +732,8 @@ export type ParsedMetricsOutput = {
   metrics?: Record<string, unknown>;
   scale?: unknown;
   baselines?: unknown;
+  /** Proof the entry honored `--ablate <id>` (bug I26 detection). */
+  ablate?: unknown;
 };
 
 /**
@@ -768,6 +773,8 @@ export function parseMetricsOutput(
   metrics: { name: string; value: number }[];
   baselines: RunBaselineValue[];
   parseFailure: string | null;
+  /** Echo of --ablate from the entry's JSON, when it honors the flag. */
+  ablateEcho?: string | null;
 } {
   const metrics: { name: string; value: number }[] = [];
   const baselines: RunBaselineValue[] = [];
@@ -851,7 +858,13 @@ export function parseMetricsOutput(
   }
   // The run's own control group, recorded rather than printed-and-discarded.
   baselines.push(...normalizeRunBaselines(parsed.baselines, spec));
-  return { metrics, baselines, parseFailure: null };
+  const ablateEcho = typeof parsed.ablate === 'string' ? parsed.ablate : null;
+  return {
+    metrics,
+    baselines,
+    parseFailure: null,
+    ...(ablateEcho !== null ? { ablateEcho } : {}),
+  };
 }
 
 /** Builds and attaches the unified RunResult for an executed spec. */

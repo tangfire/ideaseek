@@ -36,6 +36,8 @@ export interface AblationRunEntry {
   alreadyRecorded: boolean;
   resultStatus: 'succeeded' | 'failed' | null;
   metrics: { name: string; value: number }[];
+  /** Echo of --ablate from the entry's JSON, when it honors the flag. */
+  ablateEcho?: string | null;
   failure: { category: string; summary: string } | null;
   exitCode: number;
 }
@@ -71,6 +73,43 @@ function slugExists(plan: AblationEntryPlan): boolean {
  * against it) and status ANALYZING. Failures are recorded per ablation and
  * never abort the sibling entries.
  */
+export interface AblationNoOpEntry {
+  ablationId: string;
+  resultStatus: string | null;
+  alreadyRecorded?: boolean;
+  ablateEcho?: string | null;
+  metrics: { name: string; value: number }[];
+}
+
+/**
+ * I26 signature: an entry that ignores `--ablate` runs the full mechanism for
+ * every variant, so every freshly succeeded ablation registers the same
+ * metrics and the mechanism ladder reads drop=0 as evidence. Only the
+ * all-identical batch is a candidate — partial collisions are legitimate (two
+ * removals can coincide mathematically) and stale recorded history never
+ * counts. A batch whose entries ECHO their own ablate id back has proven the
+ * flag was honored: identical metrics there mean a genuine no-effect
+ * component, which is a finding the analysis layer must judge, not a defect
+ * to refuse recording.
+ */
+export function detectAblationNoOp(entries: AblationNoOpEntry[]): string[] | null {
+  const fresh = entries.filter(
+    (entry) => !entry.alreadyRecorded && entry.resultStatus === 'succeeded' && entry.metrics.length > 0,
+  );
+  if (fresh.length < 2) return null;
+  const fingerprint = (metrics: { name: string; value: number }[]): string =>
+    JSON.stringify(
+      [...metrics]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((metric) => [metric.name, metric.value]),
+    );
+  const prints = new Set(fresh.map((entry) => fingerprint(entry.metrics)));
+  if (prints.size !== 1) return null;
+  const allEchoed = fresh.every((entry) => entry.ablateEcho === entry.ablationId);
+  if (allEchoed) return null;
+  return fresh.map((entry) => entry.ablationId);
+}
+
 export async function runAblations(
   projectRoot: string,
   ideaId: string,
@@ -240,9 +279,21 @@ export async function runAblations(
       alreadyRecorded: false,
       resultStatus: exec.succeeded ? 'succeeded' : 'failed',
       metrics: exec.metrics,
+      ablateEcho: exec.ablateEcho ?? null,
       failure: exec.failure,
       exitCode: exec.succeeded ? 0 : 1,
     });
+  }
+
+  const noOpIds = detectAblationNoOp(entries);
+  if (noOpIds) {
+    throw new IdeaseekError(
+      'INVALID_STATE',
+      `ablation batch produced byte-identical metrics for every fresh variant (${noOpIds.join(', ')}) — ` +
+        'the entry likely ignored the --ablate flag (bug I26): make src/train.py/src/smoke.py parse ' +
+        '--ablate (scaffold now does) and echo its id back as "ablate" in the metrics JSON, rerun: ' +
+        `ideaseek idea ablate ${ideaId}; the identical records stay on disk as evidence of the no-op`,
+    );
   }
 
   return {

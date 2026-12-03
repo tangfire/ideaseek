@@ -6,7 +6,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { IdeaCard } from '../src/idea/card.js';
 import { hashIdeaSource } from '../src/idea/workspace.js';
 import type { IdeaCheckReport } from '../src/idea/check.js';
-import { runIdeaChecks, unitContractViolations } from '../src/idea/check.js';
+import { runIdeaChecks, scaffoldFiles, unitContractViolations } from '../src/idea/check.js';
+import { deriveAblations } from '../src/idea/analysis.js';
 import { CLI_BIN } from './helpers.js';
 
 function makeCard(ideaId: string): IdeaCard {
@@ -596,4 +597,65 @@ describe('ideaseek idea scaffold + check (CLI)', () => {
     const suggested = late.stdout.match(/set-status calib-reweight ([A-Z_]+)/);
     expect(suggested, late.stdout).toBeNull();
   }, 180_000);
+});
+
+describe('scaffold ablation flag (I26)', () => {
+  function runPython(args: string[], cwd: string): Promise<{ code: number; stdout: string; stderr: string }> {
+    return new Promise((resolve, reject) => {
+      const child = spawn('python', args, { cwd });
+      let stdout = '';
+      let stderr = '';
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL');
+        reject(new Error(`python ${args.join(' ')} timed out`));
+      }, 30_000);
+      child.stdout.on('data', (chunk) => (stdout += String(chunk)));
+      child.stderr.on('data', (chunk) => (stderr += String(chunk)));
+      child.on('error', reject);
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        resolve({ code: code ?? -1, stdout, stderr });
+      });
+    });
+  }
+
+  it('scaffolded entries accept --ablate with a declared id and reject unknown ids', async () => {
+    // I26: the platform appends --ablate <id> to every ablation command, but
+    // scaffolded entries ignored argv entirely, so every variant silently ran
+    // the full mechanism and registered byte-identical metrics.
+    const card = makeCard('calib-reweight');
+    const validIds = deriveAblations(card).map((entry) => entry.ablationId);
+    expect(validIds.length).toBeGreaterThan(0);
+
+    const dir = await mkdtemp(join(tmpdir(), 'scaffold-ablate-'));
+    try {
+      for (const file of scaffoldFiles(card)) {
+        const target = join(dir, file.path);
+        await mkdir(join(target, '..'), { recursive: true });
+        await writeFile(target, file.content, 'utf8');
+      }
+
+      const smokeOk = await runPython(['src/smoke.py', '--ablate', validIds[0]!], dir);
+      expect(smokeOk.code, smokeOk.stderr).toBe(0);
+      const smokePayload = JSON.parse(smokeOk.stdout.trim().split('\n').pop()!) as {
+        ablate?: string;
+      };
+      expect(smokePayload.ablate).toBe(validIds[0]);
+
+      const smokeBad = await runPython(['src/smoke.py', '--ablate', 'not-a-declared-id'], dir);
+      expect(smokeBad.code).not.toBe(0);
+
+      const trainOk = await runPython(['src/train.py', '--ablate', validIds[0]!], dir);
+      expect(trainOk.code, trainOk.stderr).toBe(0);
+      const trainPayload = JSON.parse(trainOk.stdout.trim().split('\n').pop()!) as {
+        ablate?: string;
+      };
+      expect(trainPayload.ablate).toBe(validIds[0]);
+
+      const trainBad = await runPython(['src/train.py', '--ablate', 'not-a-declared-id'], dir);
+      expect(trainBad.code).not.toBe(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
