@@ -81,7 +81,8 @@ export async function authorizeFullRun(
     const methods = await runtime.db.listComparisons({ required: true });
     const required = methods.filter((method) => method.status !== 'excluded');
     const missingEntry = required.filter(
-      (method) => resolveFullEntry(method.record.entry) === null,
+      (method) =>
+        resolveFullEntry(method.record.adapter ?? method.record.entry) === null,
     );
     if (missingEntry.length > 0) {
       throw new IdeaseekError(
@@ -134,11 +135,13 @@ export async function buildFullComparisonSpec(
     if (!doc) {
       throw new IdeaseekError('TASK_NOT_FOUND', `comparison ${methodId} not found`);
     }
-    const entry = resolveFullEntry(doc.record.entry);
+    // The adapter (when set) is the command that emits the platform's
+    // metrics JSON line — official entries print their own formats.
+    const entry = resolveFullEntry(doc.record.adapter ?? doc.record.entry);
     if (!entry) {
       throw new IdeaseekError(
         'USER_INPUT_REQUIRED',
-        `comparison ${methodId} has no entry — ideaseek baseline repair --method ${methodId} --entry "..."`,
+        `comparison ${methodId} has no entry or adapter — ideaseek baseline repair --method ${methodId} --entry "..."`,
       );
     }
     const ideaDoc = await runtime.db.getExperiment(`idea-${ideaId}`);

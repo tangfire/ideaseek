@@ -218,6 +218,12 @@ export interface ComparisonMethod {
   repo?: ComparisonRepo;
   /** Run entry inside the worktree (argv array preferred; whitespace-split string tolerated). */
   entry?: string | string[];
+  /**
+   * Optional adapter command that wraps the official entry and emits the
+   * platform's {"metrics": {...}} JSON line (official repos print their own
+   * formats). Preferred over `entry` when present.
+   */
+  adapter?: string | string[];
   status: ComparisonStatus;
   statusReason?: string;
   /**

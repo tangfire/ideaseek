@@ -1377,6 +1377,68 @@ export function registerComparisonCommand(program: Command): void {
     );
 
   comparison
+    .command('run')
+    .description(
+      'execute the method entry (or adapter) in its worktree and register the result as a baseline run',
+    )
+    .argument('<methodId>', 'method id')
+    .requiredOption('--idea <ideaId>', 'idea whose protocol data/seeds the run must match')
+    .option('--timeout <min>', 'bound on the entry run, in minutes', (value) => Number(value), 60)
+    .option('--json', 'machine-readable output')
+    .action(
+      action(
+        async (
+          methodId: string,
+          opts: { idea: string; timeout?: number; json?: boolean },
+        ) => {
+          const root = await openRoot();
+          const { runComparisonOnce } = await import('../comparison/run.js');
+          const outcome = await runComparisonOnce(root, methodId, opts.idea, {
+            timeoutMs: Math.max(1, Number.isFinite(opts.timeout) ? (opts.timeout as number) : 60) * 60_000,
+          });
+          if (opts.json) {
+            process.stdout.write(jsonLine(outcome));
+            return outcome.status === 'failed' ? 1 : 0;
+          }
+          if (outcome.status === 'skipped') {
+            process.stdout.write(
+              `skipped ${methodId} (${outcome.specId} already succeeded, spec unchanged)\n`,
+            );
+            return 0;
+          }
+          if (outcome.status === 'succeeded') {
+            process.stdout.write(
+              `succeeded ${methodId} → ${outcome.specId}: ` +
+                `${outcome.metrics.map((m) => `${m.name}=${m.value}`).join(', ') || '(no metrics)'}\n`,
+            );
+            process.stdout.write(
+              `next: ideaseek comparison assess --method ${methodId} ` +
+                '(the adequacy judgment can now cite a real number)\n',
+            );
+            return 0;
+          }
+          process.stderr.write(
+            `failed ${methodId}: ${outcome.failure?.summary ?? 'unknown'} ` +
+              `(category ${outcome.failure?.category ?? 'unknown'}; log ${outcome.logRef ?? 'n/a'})\n`,
+          );
+          if (outcome.failure?.category === 'invalid-result') {
+            process.stderr.write(
+              'next: the entry printed no {"metrics": {...}} JSON line — wrap the official ' +
+                `output in an adapter (comparisons/${methodId}/adapter/) and set it as adapter ` +
+                'in the method record, then rerun this command\n',
+            );
+          } else {
+            process.stderr.write(
+              `next: fix the worktree (ideaseek baseline repair --method ${methodId}), ` +
+                `then rerun: ideaseek comparison run ${methodId} --idea ${opts.idea}\n`,
+            );
+          }
+          return 1;
+        },
+      ),
+    );
+
+  comparison
     .command('smoke')
     .description('run the method smoke command inside its worktree (isolation test)')
     .argument('<methodId>', 'method id')

@@ -525,6 +525,12 @@ export interface ExecuteSpecRunOptions {
   cwd?: string;
   /** Live progress lines parsed from entry output (PROGRESS 86). */
   onProgress?: (line: ProgressLine) => void;
+  /**
+   * Extra environment layered over the project's (method venv on PATH,
+   * repair-persisted PYTHONPATH): comparison entries must run in the one
+   * environment their smoke proved, same contract as the smoke command.
+   */
+  env?: Record<string, string>;
 }
 
 export async function executeSpecRun(
@@ -584,7 +590,7 @@ export async function executeSpecRun(
     command,
     opts.cwd ?? workspace,
     timeoutMs,
-    await mergeRunEnv(projectRoot),
+    { ...(await mergeRunEnv(projectRoot)), ...(opts.env ?? {}) },
     onOutput,
   );
   const logName = `idea-${logTag}.log`;
