@@ -49,3 +49,8 @@ research.yaml.bak-*
 
 # cross-session build lock (scripts/build.mjs)
 .build-lock/
+
+# local agent scratch: gate/review logs, probe dumps, editor state
+/*.log
+/*.out
+/.qoder/
