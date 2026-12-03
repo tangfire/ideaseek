@@ -42,10 +42,23 @@ export async function runComparisonOnce(
         `comparison ${methodId} has no entry or adapter — ideaseek baseline repair --method ${methodId} --entry "..."`,
       );
     }
+    // The row must carry the idea's own scale (quick campaign → quick
+    // baseline) or the analysis can never pair them; full fairness keeps
+    // its default by not passing a scale at all.
+    const ideaDoc = await runtime.db.getExperiment(`idea-${ideaId}`);
+    const ideaNotes = ((ideaDoc?.spec as { environment?: { notes?: unknown } } | null)?.environment
+      ?.notes ?? []) as unknown[];
+    const ideaScale = ideaNotes
+      .map((note) => String(note))
+      .find((note) => note.startsWith('scale:'))
+      ?.slice('scale:'.length);
+
     // Spec identity, protocol metrics, data/seeds from the idea, worktree
     // digest in the notes — the same builder the full fairness run uses, so
     // one recorded run is never re-executed under two identities.
-    const spec = await buildFullComparisonSpec(projectRoot, ideaId, methodId);
+    const spec = await buildFullComparisonSpec(projectRoot, ideaId, methodId, {
+      ...(ideaScale ? { scale: ideaScale } : {}),
+    });
 
     const { ensureMethodVenv, venvEnv, repairStore } = await import('./repair.js');
     const { mergeRunEnv } = await import('../experiment/run-env.js');

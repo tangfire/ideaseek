@@ -95,6 +95,13 @@ describe('comparison run', () => {
       expect(doc?.spec.idea).toBeNull(); // baseline identity, not the idea's
       expect((doc?.spec as { comparisonIds?: string[] }).comparisonIds).toEqual(['fakeoff']);
       expect(doc?.result?.status).toBe('succeeded');
+      // The row must carry the IDEA's scale, not a hardcoded 'full': a
+      // quick-scale campaign's baseline row labelled full would never
+      // pair with its own-method runs in the analysis.
+      const notes = (
+        ((doc?.spec as { environment?: { notes?: unknown } }).environment?.notes ?? []) as string[]
+      );
+      expect(notes).toContain('scale:quick');
     } finally {
       await rt.close();
     }

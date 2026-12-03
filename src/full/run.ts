@@ -127,6 +127,13 @@ export async function buildFullComparisonSpec(
   root: string,
   ideaId: string,
   methodId: string,
+  /**
+   * Scale label for the spec notes. Defaults to 'full' (the fairness
+   * workflow's contract); `comparison run` passes the idea's own scale so a
+   * quick campaign's baseline row pairs with its own-method runs instead of
+   * being labelled full and never matching in the analysis.
+   */
+  opts: { scale?: string } = {},
 ): Promise<ExperimentSpec> {
   const { ProjectRuntime } = await import('../workflow/runtime.js');
   const runtime = await ProjectRuntime.open({ cwd: root, recover: false });
@@ -219,7 +226,7 @@ export async function buildFullComparisonSpec(
         // Spec identity = the work itself (scale + method), NOT the
         // approval instance — re-approvals must not invalidate skips.
         notes: [
-          `scale:full`,
+          `scale:${opts.scale ?? 'full'}`,
           `method:${methodId}`,
           ...(sourceDigest ? [`worktree-digest:${sourceDigest}`] : []),
         ],
