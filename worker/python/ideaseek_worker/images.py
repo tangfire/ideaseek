@@ -121,6 +121,17 @@ def profile_parquet(path: Path) -> dict:
 
     group_column = _pick(schema_names, GROUP_KEYS)
     label_column = _pick(schema_names, LABEL_KEYS)
+    if label_column is None:
+        # HF benchmarks (uoft-cs/cifar100) ship fine_label/coarse_label and
+        # no exact LABEL_KEYS hit: the target is the fine-grained *_label
+        # column, never the coarse one. Without this the profile reported
+        # classes.column=null, distinct=0 and no chance-level guard could
+        # ever read the dataset.
+        lowered = {name.lower(): name for name in schema_names}
+        label_column = lowered.get("fine_label") or next(
+            (original for name, original in lowered.items() if name.endswith("_label")),
+            None,
+        )
     image_column = _pick(schema_names, IMAGE_KEYS)
     read_columns = [c for c in (group_column, label_column) if c]
     warnings: list[str] = []

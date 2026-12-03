@@ -45,6 +45,20 @@ describe('distinctClassesFromDatasetCard', () => {
     expect(distinctClassesFromDatasetCard(CARD, null)).toBe(10);
   });
 
+  it('falls back through common label column names when the profiler is unsure', () => {
+    // uoft-cs/cifar100 ships a `class` column with no labelCandidates.
+    const cifar100 = {
+      profiles: [
+        {
+          datasetSnapshotId: 'data-c100',
+          columns: [{ name: 'class', distinct: 100 }],
+          labelCandidates: [],
+        },
+      ],
+    };
+    expect(distinctClassesFromDatasetCard(cifar100, 'data-c100')).toBe(100);
+  });
+
   it('refuses to guess among several unmatched profiles', () => {
     const two = { profiles: [...CARD.profiles!, { ...CARD.profiles![0]!, datasetSnapshotId: 'data-zz' }] };
     expect(distinctClassesFromDatasetCard(two, 'inputs:whatever')).toBeNull();

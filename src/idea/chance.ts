@@ -33,8 +33,16 @@ export function distinctClassesFromDatasetCard(
   // data-<hash>; a single registered dataset is still unambiguous.
   if (!profile && profiles.length === 1) profile = profiles[0];
   if (!profile) return null;
-  const labelColumn = profile.labelCandidates?.[0]?.column ?? 'label';
-  const column = (profile.columns ?? []).find((entry) => entry.name === labelColumn);
+  // Label column naming varies by dataset (label / class / fine_label) and
+  // the profiler only emits labelCandidates when it is confident — fall
+  // back through the common names rather than declaring no opinion.
+  const candidates = [
+    profile.labelCandidates?.[0]?.column,
+    'label',
+    'class',
+    'fine_label',
+  ].filter((name): name is string => typeof name === 'string' && name.length > 0);
+  const column = (profile.columns ?? []).find((entry) => candidates.includes(entry.name));
   const distinct = column?.distinct;
   return typeof distinct === 'number' && Number.isFinite(distinct) && distinct >= 2
     ? distinct

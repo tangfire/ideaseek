@@ -127,3 +127,29 @@ class ParquetTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FineLabelParquetTest(unittest.TestCase):
+    """HF benchmarks (uoft-cs/cifar100) ship fine_label/coarse_label, not label."""
+
+    @unittest.skipUnless(HAS_PYARROW, "pyarrow not installed")
+    def test_fine_label_is_picked_when_exact_keys_are_absent(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="ideaseek-images-") as tmp:
+            path = Path(tmp) / "corpus.parquet"
+            table = pa.table(
+                {
+                    "img": [
+                        {"bytes": b"\x89PNGfake", "path": f"{i}.png"} for i in range(6)
+                    ],
+                    "fine_label": [0, 1, 2, 0, 1, 2],
+                    "coarse_label": [0, 0, 0, 1, 1, 1],
+                }
+            )
+            pq.write_table(table, path)
+            profile = profile_images(path)
+
+        # Without this the profile reported classes.column=null, distinct=0 —
+        # a dataset card that could not back any chance-level guard.
+        self.assertEqual(profile["classes"]["column"], "fine_label")
+        self.assertEqual(profile["classes"]["distinct"], 3)
+        self.assertIsNone(validate_payload("image-profile-v1", profile))
