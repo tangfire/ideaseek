@@ -30,6 +30,7 @@ import {
   StepPump,
 } from './panels';
 import { AuthGate, AuthPanel, GuestBanner, logout, useMe } from './auth';
+import { resolveTabParam, setParam, useUrlState } from './url-state';
 import { StageDetails } from './stage-details';
 import { ExperimentEvidence } from './experiment-evidence';
 import { Resources } from './resources';
@@ -474,11 +475,17 @@ function EventList({
   redacted: boolean;
   lastSyncAt: string | null;
 }) {
-  const [stageFilter, setStageFilter] = useState<string>('');
-  const [typeFilter, setTypeFilter] = useState<string>('');
-  const [levelFilter, setLevelFilter] = useState<string>('');
+  // 过滤器是视图状态：进 URL（刷新/分享保留筛选），读写见 url-state.ts。
+  const { params: urlParams, update: updateUrl } = useUrlState();
+  const stageFilter = urlParams.get('stage') ?? '';
+  const typeFilter = urlParams.get('type') ?? '';
+  const levelFilter = urlParams.get('level') ?? '';
   const [page, setPage] = useState(0);
   const pageSize = 200;
+  const setFilter = (key: string, value: string) => {
+    updateUrl((prev) => setParam(prev, key, value));
+    setPage(0);
+  };
 
   // F4.2: 过滤逻辑
   const filtered = events.filter((event) => {
@@ -519,10 +526,7 @@ function EventList({
         <label className="form-field">阶段
         <select
           value={stageFilter}
-          onChange={(e) => {
-            setStageFilter(e.target.value);
-            setPage(0);
-          }}
+          onChange={(e) => setFilter('stage', e.target.value)}
           style={{
             background: 'var(--panel)',
             color: 'var(--text)',
@@ -542,10 +546,7 @@ function EventList({
         <label className="form-field">事件类型
         <select
           value={typeFilter}
-          onChange={(e) => {
-            setTypeFilter(e.target.value);
-            setPage(0);
-          }}
+          onChange={(e) => setFilter('type', e.target.value)}
           style={{
             background: 'var(--panel)',
             color: 'var(--text)',
@@ -565,10 +566,7 @@ function EventList({
         <label className="form-field">事件级别
         <select
           value={levelFilter}
-          onChange={(e) => {
-            setLevelFilter(e.target.value);
-            setPage(0);
-          }}
+          onChange={(e) => setFilter('level', e.target.value)}
           style={{
             background: 'var(--panel)',
             color: 'var(--text)',
@@ -588,9 +586,13 @@ function EventList({
         {stageFilter || typeFilter || levelFilter ? (
           <button
             onClick={() => {
-              setStageFilter('');
-              setTypeFilter('');
-              setLevelFilter('');
+              updateUrl((prev) => {
+                const next = new URLSearchParams(prev);
+                next.delete('stage');
+                next.delete('type');
+                next.delete('level');
+                return next;
+              });
               setPage(0);
             }}
             className="btn-secondary"
@@ -1041,7 +1043,9 @@ function ConsoleHome() {
   const client = useQueryClient();
   const me = useMe();
   const loggedIn = Boolean(me.data);
-  const [showArchived, setShowArchived] = useState(false);
+  // 列表筛选是视图状态：进 URL（刷新/分享保留），读写见 url-state.ts。
+  const { params: urlParams, update: updateUrl } = useUrlState();
+  const showArchived = urlParams.get('archived') === '1';
   const query = useQuery({
     queryKey: ['index', showArchived],
     queryFn: () =>
@@ -1052,9 +1056,9 @@ function ConsoleHome() {
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const createButton = useRef<HTMLButtonElement>(null);
-  const [filter, setFilter] = useState<(typeof LIST_FILTERS)[number]>('全部');
-  const [search, setSearch] = useState('');
-  const [sort, setSort] = useState('最近同步');
+  const filter = (urlParams.get('filter') ?? '全部') as (typeof LIST_FILTERS)[number];
+  const search = urlParams.get('q') ?? '';
+  const sort = urlParams.get('sort') ?? '最近同步';
   const [layout, setLayout] = useState<'列表' | '卡片'>('列表');
   const invalidateIndex = () => {
     void client.invalidateQueries({ queryKey: ['index'] });
@@ -1101,9 +1105,14 @@ function ConsoleHome() {
           <CreateProjectPanel
             onCreated={() => {
               setCreating(false);
-              setShowArchived(false);
-              setFilter('全部');
-              setSearch('');
+              // 创建后回到未筛选视图，让新项目直接可见。
+              updateUrl((prev) => {
+                const next = new URLSearchParams(prev);
+                next.delete('archived');
+                next.delete('filter');
+                next.delete('q');
+                return next;
+              });
               setNotice('项目已创建。请从列表打开项目，检查材料后开始运行。');
               createButton.current?.focus();
             }}
@@ -1125,7 +1134,10 @@ function ConsoleHome() {
           <input
             placeholder="搜索标题、目录名或研究问题"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            // 每个字符 replace 而非 push：搜索不该在历史里留下一串条目。
+            onChange={(event) =>
+              updateUrl((prev) => setParam(prev, 'q', event.target.value), { replace: true })
+            }
             aria-label="搜索项目"
           />
         </label>
@@ -1133,7 +1145,9 @@ function ConsoleHome() {
           状态筛选
           <select
             value={filter}
-            onChange={(event) => setFilter(event.target.value as (typeof LIST_FILTERS)[number])}
+            onChange={(event) =>
+              updateUrl((prev) => setParam(prev, 'filter', event.target.value), { replace: true })
+            }
             aria-label="状态筛选"
           >
             {LIST_FILTERS.map((entry) => (
@@ -1145,7 +1159,13 @@ function ConsoleHome() {
         </label>
         <label className="form-field">
           排序
-          <select value={sort} onChange={(event) => setSort(event.target.value)} aria-label="排序">
+          <select
+            value={sort}
+            onChange={(event) =>
+              updateUrl((prev) => setParam(prev, 'sort', event.target.value), { replace: true })
+            }
+            aria-label="排序"
+          >
             <option value="最近同步">最近同步</option>
             <option value="标题">标题</option>
           </select>
@@ -1161,7 +1181,11 @@ function ConsoleHome() {
           <select
             aria-label="项目范围"
             value={showArchived ? 'archived' : 'active'}
-            onChange={(event) => setShowArchived(event.target.value === 'archived')}
+            onChange={(event) =>
+              updateUrl((prev) =>
+                setParam(prev, 'archived', event.target.value === 'archived' ? '1' : null),
+              )
+            }
           >
             <option value="active">未归档项目</option>
             <option value="archived">已归档项目</option>
@@ -1334,8 +1358,9 @@ function Project({ id }: { id: string }) {
   });
   const [transport, setTransport] = useState<Transport>('connecting');
   const [revoked, setRevoked] = useState<string | null>(null);
-  // hook 必须在任何提前 return 之前声明：这个项目页有 3 条 loading/error 分支。
-  const [tab, setTab] = useState<string>('概览');
+  // tab 是视图状态不是数据状态：进 URL（刷新/分享/后退都停在同一屏），
+  // 与 wouter hash 路由配套的读写见 url-state.ts。
+  const { params: urlParams, update: updateUrl } = useUrlState();
   const refetch = query.refetch;
 
   useEffect(() => {
@@ -1388,7 +1413,7 @@ function Project({ id }: { id: string }) {
   const tabs = (['概览', '材料与成果', '运行', '审计', '设置', '协作'] as const).filter((name) =>
     name === '概览' || name === '运行' ? true : name === '材料与成果' ? !l2 : canWrite,
   );
-  const active = tabs.includes(tab as (typeof tabs)[number]) ? tab : '概览';
+  const active = resolveTabParam(urlParams.get('tab'), tabs);
   return (
     <>
       <p>
@@ -1432,7 +1457,12 @@ function Project({ id }: { id: string }) {
               : '连接中'}
         </span>
       </p>
-      <ProjectTabs tabs={tabs} active={active} onSelect={setTab} idPrefix={tabsId} />
+      <ProjectTabs
+        tabs={tabs}
+        active={active}
+        onSelect={(name) => updateUrl((prev) => setParam(prev, 'tab', name))}
+        idPrefix={tabsId}
+      />
       {latest && canWrite ? (
         <StepPump
           key={`${id}:${latest.external_run_id}`}
