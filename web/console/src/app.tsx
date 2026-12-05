@@ -1504,7 +1504,6 @@ function Project({ id }: { id: string }) {
               externalRunId={latest?.external_run_id}
               inspectable={!l2 && latest !== undefined}
             />
-            {!l2 ? <OutputChain view={view} /> : null}
             {view.unsynced && view.unsynced.pending_batches > 0 ? (
               <p className="status-chip" data-state="blocked">
                 还有 {view.unsynced.pending_batches} 批未投递 · {view.unsynced.dropped_events}{' '}
@@ -1529,29 +1528,78 @@ function Project({ id }: { id: string }) {
         ) : null}
 
         {active === '材料与成果' ? (
-          latest ? (
-            <Resources
-              key={`resources:${id}:${latest.external_run_id}`}
-              projectId={id}
-              externalRunId={latest.external_run_id}
-            />
-          ) : (
-            <p className="muted">项目尚无运行，暂无可查看的材料与成果记录。</p>
-          )
+          <>
+            {/* 产出链是"成果"，归这里而不压回概览：概览只回答"到哪了、发生了什么"。 */}
+            {!l2 ? <OutputChain view={view} /> : null}
+            {latest ? (
+              <Resources
+                key={`resources:${id}:${latest.external_run_id}`}
+                projectId={id}
+                externalRunId={latest.external_run_id}
+              />
+            ) : (
+              <p className="muted">项目尚无运行，暂无可查看的材料与产出记录。</p>
+            )}
+          </>
         ) : null}
 
         {active === '审计' ? (
-          <>
-            <ApprovalInbox projectId={id} />
-            <CostDashboard projectId={id} />
-            <EgressLedger projectId={id} />
-            <TokenManager projectId={id} />
-          </>
+          <AuditSection projectId={id} urlParams={urlParams} updateUrl={updateUrl} />
         ) : null}
 
         {active === '设置' ? <SettingsPanel projectId={id} view={view} /> : null}
         {active === '协作' ? <AccessPanel projectId={id} view={view} /> : null}
       </section>
+    </>
+  );
+}
+
+/**
+ * 审计面的四个面板是四种心智模型（审批要处理、成本要核对、外发要对账、
+ * Token 要管理），竖排一屏是把它们压成一面墙。子导航按节挂载：一次只渲染
+ * 一节，节名进 URL（?section=cost），刷新/分享停在同一节。
+ */
+const AUDIT_SECTIONS = [
+  { key: 'approvals', label: '审批' },
+  { key: 'cost', label: '成本' },
+  { key: 'egress', label: '外发' },
+  { key: 'tokens', label: 'Token' },
+] as const;
+
+type AuditSectionKey = (typeof AUDIT_SECTIONS)[number]['key'];
+
+function AuditSection({
+  projectId,
+  urlParams,
+  updateUrl,
+}: {
+  projectId: string;
+  urlParams: URLSearchParams;
+  updateUrl: (mutate: (prev: URLSearchParams) => URLSearchParams, opts?: { replace?: boolean }) => void;
+}) {
+  const requested = urlParams.get('section');
+  const section: AuditSectionKey = AUDIT_SECTIONS.some((entry) => entry.key === requested)
+    ? (requested as AuditSectionKey)
+    : 'approvals';
+  return (
+    <>
+      <div className="tabs" role="tablist" aria-label="审计分区" style={{ marginBottom: 12 }}>
+        {AUDIT_SECTIONS.map((entry) => (
+          <button
+            key={entry.key}
+            role="tab"
+            aria-selected={section === entry.key}
+            tabIndex={section === entry.key ? 0 : -1}
+            onClick={() => updateUrl((prev) => setParam(prev, 'section', entry.key))}
+          >
+            {entry.label}
+          </button>
+        ))}
+      </div>
+      {section === 'approvals' ? <ApprovalInbox projectId={projectId} /> : null}
+      {section === 'cost' ? <CostDashboard projectId={projectId} /> : null}
+      {section === 'egress' ? <EgressLedger projectId={projectId} /> : null}
+      {section === 'tokens' ? <TokenManager projectId={projectId} /> : null}
     </>
   );
 }
