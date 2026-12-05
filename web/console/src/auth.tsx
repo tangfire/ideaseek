@@ -94,6 +94,14 @@ export function useMe() {
     },
     retry: false,
     staleTime: 30_000,
+    // 故障降级后 AuthGate 会渲染子树（游客视图），子树里每个 useMe 观察者
+    // 挂载都会走 shouldLoadOnMount：error 且无 data 时它只看 retryOnMount
+    // （默认 true），于是 "error→挂载子树→重新 fetch→pending→卸载→再挂载"
+    // 无限循环（本地实测 6 秒 1410 次）。retryOnMount: false 让 error 态
+    // 对新观察者保持稳定；初挂的首次请求不受影响，重试走显式 refetch
+    // （GuestBanner 重试按钮）与登录态变更的 invalidateQueries。
+    retryOnMount: false,
+    refetchOnMount: false,
   });
 }
 
@@ -205,37 +213,104 @@ export function AuthPanel({ initialMode = 'login' }: { initialMode?: 'login' | '
 
 /**
  * 控制台入口：校验登录态，但**没登录不是错误**——那是游客模式。
- * 只有真的读不到账号状态（网络/服务故障）才报错；未登录一律放行进游客视图，
+ * 只有真的读不到账号状态（网络/服务故障）才降级；未登录一律放行进游客视图，
  * 由 GuestBanner 说明"能看什么、要什么权限、去哪注册登录"。
+ *
+ * 故障同样放行：`views/index` 等公开读数与账号状态无关，把一次网关抖动
+ * （403/超时）放大成整站白屏，比"以游客身份多看一眼"伤害大得多。故障的
+ * 解释与重试入口由 GuestBanner 的 failed 分支负责。
  */
 export function AuthGate({ children }: { children: ReactElement }) {
   const me = useMe();
+  return <AuthGateView status={me.isPending ? 'pending' : me.isError ? 'failed' : 'ready'}>{children}</AuthGateView>;
+}
 
-  // 还没查过：先等一次，避免闪一帧无权限的内容。
-  if (me.isPending) {
+/** AuthGate 的纯视图分支（可渲染测试）：failed 与 ready 同样放行。 */
+export function AuthGateView({
+  status,
+  children,
+}: {
+  status: 'pending' | 'ready' | 'failed';
+  children: ReactElement;
+}) {
+  if (status === 'pending') {
     return (
       <p className="muted" style={{ padding: 24 }}>
         正在校验登录…
       </p>
     );
   }
-  // 只有真故障（网络/服务）才拦；未登录是 data === null，放行进游客视图。
-  if (me.isError) {
-    return (
-      <p className="status-chip" data-state="fail" style={{ margin: 24 }}>
-        读取账号状态失败：{(me.error as Error).message}
-      </p>
-    );
-  }
   return children;
 }
 
+/** useMe 的解析结果——登录/未登录/故障三态归一，供 GuestBannerView 分支渲染。 */
+export type MeState =
+  | { kind: 'pending' }
+  | { kind: 'authed'; username: string }
+  | { kind: 'failed'; message: string; onRetry: () => void }
+  | { kind: 'guest' };
+
+export function resolveMeState(me: {
+  isPending: boolean;
+  isError: boolean;
+  error: unknown;
+  data: Me | null | undefined;
+  refetch: () => unknown;
+}): MeState {
+  if (me.isPending) return { kind: 'pending' };
+  if (me.isError)
+    return { kind: 'failed', message: (me.error as Error)?.message ?? '操作失败，请稍后重试。', onRetry: () => void me.refetch() };
+  if (me.data) return { kind: 'authed', username: me.data.username };
+  return { kind: 'guest' };
+}
+
 /**
- * 游客横幅：登录了就不出现。文案只说三件事——现在是什么状态、缺什么权限、去哪补。
+ * 登录态横幅：登录了就不出现。文案只说三件事——现在是什么状态、缺什么权限、去哪补。
+ * 账号状态**读取失败**时也说清楚三件事：为什么失败（含重试）、现在按什么身份看（游客）、
+ * 去哪注册登录——而不是把整个控制台换成一行红字。
+ *
+ * GuestBanner 是 useMe 的薄包装；纯视图（可渲染测试、无 Query 上下文）是 GuestBannerView。
  */
 export function GuestBanner() {
-  const me = useMe();
-  if (me.data || me.isPending) return null;
+  return <GuestBannerView state={resolveMeState(useMe())} />;
+}
+
+export function GuestBannerView({ state }: { state: MeState }) {
+  if (state.kind === 'pending' || state.kind === 'authed') return null;
+  if (state.kind === 'failed') {
+    return (
+      <div
+        className="panel"
+        role="alert"
+        style={{
+          borderLeftColor: 'var(--fail)',
+          display: 'flex',
+          gap: 12,
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          marginBottom: 16,
+        }}
+      >
+        <span className="status-chip" data-state="fail">
+          账号状态读取失败
+        </span>
+        <span style={{ fontSize: 15 }}>
+          {state.message} · 当前按游客身份显示公开内容，你的项目暂不可见。
+        </span>
+        <span style={{ display: 'inline-flex', gap: 8, marginLeft: 'auto' }}>
+          <button className="btn-secondary" onClick={state.onRetry}>
+            重试
+          </button>
+          <a className="btn-primary" href="#/register">
+            注册
+          </a>
+          <a className="btn-secondary" href="#/login">
+            登录
+          </a>
+        </span>
+      </div>
+    );
+  }
   return (
     <div
       className="panel"
