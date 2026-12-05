@@ -48,7 +48,7 @@ function station(...responses: (() => Response | Promise<Response>)[]): {
     fetch: async (_url, init) => {
       bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       headers.push((init?.headers ?? {}) as Record<string, string>);
-      const next = responses[Math.min(index, responses.length - 1)!];
+      const next = responses[Math.min(index, responses.length - 1)]!;
       index += 1;
       return next();
     },
@@ -71,7 +71,7 @@ const accepted = (): Response =>
 
 const dead = (): Promise<Response> => Promise.reject(new TypeError('fetch failed'));
 
-function push(opts: Parameters<typeof pushProject>[2]) {
+function push(opts: Partial<Parameters<typeof pushProject>[2]>) {
   return pushProject(runtime, target, { site: SITE, token: TOKEN, now: () => NOW, ...opts });
 }
 

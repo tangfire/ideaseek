@@ -23,6 +23,7 @@ import {
   retryDelayMs,
   saveState,
   type CloudDirs,
+  type CloudState,
 } from '../../src/cloud/buffer.js';
 
 const NOW = 1_700_000_000_000;
@@ -159,6 +160,7 @@ describe('backoff (NFR-05)', () => {
       cursorByRun: {},
       queuedAt: NOW,
       attempts: 3,
+      lastAttemptAt: null,
       lastError: null,
     };
     expect(retryDelayMs(queued, NOW + BACKOFF.baseMs * 4)).toBeNull();
@@ -174,6 +176,7 @@ describe('backoff (NFR-05)', () => {
       cursorByRun: {},
       queuedAt: NOW,
       attempts: BACKOFF.maxAttempts + 6,
+      lastAttemptAt: null,
       lastError: null,
     };
     expect(retryDelayMs(queued, NOW)).toBe(BACKOFF.capMs);
@@ -248,7 +251,7 @@ describe('state file (NFR-05)', () => {
 
 describe('circuit breaker counting', () => {
   it('accumulates only for the same failure, and resets when the reason changes', async () => {
-    let state = { cursors: {}, lastOkAt: null, stop: null };
+    let state: CloudState = { cursors: {}, lastOkAt: null, stop: null };
     state = bumpStop(state, 'version-unsupported', 'a', NOW);
     expect(state.stop).toMatchObject({ kind: 'version-unsupported', attempts: 1 });
     state = bumpStop(state, 'version-unsupported', 'b', NOW + 1);
