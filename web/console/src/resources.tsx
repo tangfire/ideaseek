@@ -180,9 +180,12 @@ export function ResourceRecords({ data }: { data: ResourcesView }) {
 export function Resources({
   projectId,
   externalRunId,
+  writable = false,
 }: {
   projectId: string;
   externalRunId: string;
+  /** 只读访问（游客/被邀读者）不渲染写表单：它们提交只会401/403。 */
+  writable?: boolean;
 }) {
   const query = useQuery({
     queryKey: ['resources', projectId, externalRunId],
@@ -199,16 +202,26 @@ export function Resources({
     <section className="resources" aria-labelledby="resources-title" aria-busy={query.isFetching}>
       <h2 id="resources-title">材料与成果</h2>
       <p className="muted">当前运行：{externalRunId}。这里只展示此运行的已保存记录。</p>
-      <h3>登记论文材料</h3>
-      <p className="muted">正文或摘要二选一即可；登记后会自动回填当前阻断的分析任务。</p>
-      <MaterialForm projectId={projectId} runExternalId={externalRunId} onSupplied={() => void query.refetch()} />
+      {writable ? (
+        <>
+          <h3>登记论文材料</h3>
+          <p className="muted">正文或摘要二选一即可；登记后会自动回填当前阻断的分析任务。</p>
+          <MaterialForm projectId={projectId} runExternalId={externalRunId} onSupplied={() => void query.refetch()} />
+        </>
+      ) : (
+        <p className="muted">当前为只读访问，材料登记与文件上传由项目所有者执行。</p>
+      )}
       <h3>已登记材料</h3>
       <MaterialList projectId={projectId} />
-      <h3>上传文件</h3>
-      <p className="muted">PDF、TXT、CSV、JSON；存放于 papers/、datasets/ 或 reports/ 下。</p>
-      <FileUpload projectId={projectId} />
+      {writable ? (
+        <>
+          <h3>上传文件</h3>
+          <p className="muted">PDF、TXT、CSV、JSON；存放于 papers/、datasets/ 或 reports/ 下。</p>
+          <FileUpload projectId={projectId} />
+        </>
+      ) : null}
       <h3>文件清单</h3>
-      <FileList projectId={projectId} writable />
+      <FileList projectId={projectId} writable={writable} />
       <button
         className="btn-secondary"
         disabled={query.isFetching}

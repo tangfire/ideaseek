@@ -1685,6 +1685,7 @@ function Project({ id }: { id: string }) {
                 key={`resources:${id}:${latest.external_run_id}`}
                 projectId={id}
                 externalRunId={latest.external_run_id}
+                writable={canWrite}
               />
             ) : (
               <p className="muted">项目尚无运行，暂无可查看的材料与产出记录。</p>
