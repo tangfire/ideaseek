@@ -190,6 +190,21 @@ main {
   border: 0;
 }
 
+/* 事件表：阶段分组头与类型标签——45 条平铺读不出结构，组头标出阶段推进，
+   类型标签把英文契约名翻成中文（未知类型原样显示）。 */
+.event-phase-row td {
+  padding-top: 14px;
+  border-bottom: 1px solid var(--line-bright);
+}
+
+.event-type {
+  display: inline-block;
+  margin-right: 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .panel {
   background: var(--panel);
   border: 1px solid var(--line);

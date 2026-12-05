@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Route, Switch, useLocation } from 'wouter';
 import { ApiError, requestJson, mutateJson } from './api';
@@ -168,6 +168,82 @@ const STATUS_LABEL: Record<string, string> = {
 function labelOf(value: string): string {
   return STATUS_LABEL[value] ?? PHASE_LABEL[value] ?? value;
 }
+
+/**
+ * 事件类型中文化——类型名是后端契约（英文 snake_case），展示层翻成中文，
+ * 未知类型原样显示（宁可露英文也不编造含义）。与 PHASE_LABEL 一样只做映射。
+ */
+const EVENT_TYPE_LABEL: Record<string, string> = {
+  run_created: '运行已创建',
+  run_completed: '运行完成',
+  run_failed: '运行失败',
+  run_blocked: '运行受阻',
+  run_paused: '运行暂停',
+  run_resumed: '运行恢复',
+  run_canceled: '运行取消',
+  task_enqueued: '任务入队',
+  task_started: '任务开始',
+  task_leased: '任务已认领',
+  task_succeeded: '任务完成',
+  task_failed: '任务失败',
+  task_blocked: '任务受阻',
+  task_canceled: '任务取消',
+  task_reclaimed: '任务回收',
+  task_result: '任务结果',
+  task_commit_interrupted: '提交中断',
+  task_commit_resumed: '提交恢复',
+  model_usage: '模型用量',
+  harness_tool_call: '工具调用',
+  agent_message: '助手消息',
+  agent_turn: '编码回合',
+  experiment_progress: '实验进度',
+  experiment_plan: '实验计划',
+  experiment_bridge: '实验桥接',
+  decision: '决策',
+  input_drift: '输入漂移',
+  recovery: '恢复',
+  review: '评审',
+  feedback: '反馈',
+  consolidation: '知识合并',
+  research_sync: '研究同步',
+  artifact_committed: '产出已提交',
+  claim_audit: '结论审计',
+  evidence_verdict: '证据判定',
+  novelty_verdict: '新颖性判定',
+  integrity_forensics: '完整性检查',
+  idea_candidates: '候选想法',
+  idea_discuss: '想法讨论',
+  idea_improve: '想法改进',
+  mechanism_analysis: '机制分析',
+  ablation_plan: '消融计划',
+  dataset_discovery: '数据集发现',
+  dataset_linked: '数据集关联',
+  paper_plan: '论文计划',
+  paper_write: '论文撰写',
+  paper_compile: '论文编译',
+  paper_figure: '论文插图',
+  figure_render: '图形渲染',
+  diagram_render: '图表渲染',
+  // 云端引擎写入的阶段/任务事件（web/functions）。
+  project_created: '项目已创建',
+  project_create: '项目创建',
+  phase_entered: '进入阶段',
+  phase_advanced: '推进阶段',
+  run_start: '运行开始',
+  run_cancel: '运行取消',
+  task_completed: '任务完成',
+  calibrated: '校准完成',
+  paper_analyzed: '论文分析完成',
+  data_prepared: '数据准备完成',
+  protocol_proposed: '协议已提出',
+  comparisons_discovered: '发现对比方法',
+  comparison_reproduced: '复现对比方法',
+  baseline_validated: '基线已验证',
+  idea_generated: '生成想法',
+  ideas_screened: '筛选想法完成',
+  experiment_completed: '实验完成',
+  quota_exhausted: '额度耗尽',
+};
 
 const STRATEGY_LABEL: Record<string, string> = {
   starter: '入门',
@@ -557,7 +633,7 @@ function EventList({
           <option value="">全部类型</option>
           {typeOptions.map((t) => (
             <option key={t} value={t}>
-              {t}
+              {EVENT_TYPE_LABEL[t] ?? t}
             </option>
           ))}
         </select>
@@ -600,35 +676,52 @@ function EventList({
           </button>
         ) : null}
       </div>
-      {/* 事件列表 */}
+      {/* 事件列表：按阶段分组——45 条平铺读不出结构，组头标出阶段推进 */}
       <table>
         <tbody>
-          {paginatedEvents.map((event) => (
-            <tr key={event.seq}>
-              <td className="mono" style={{ whiteSpace: 'nowrap' }}>
-                #{event.seq}
-              </td>
-              <td className="mono muted" style={{ whiteSpace: 'nowrap' }}>
-                {new Date(event.ts).toLocaleTimeString()}
-              </td>
-              <td>
-                {event.gap_before > 0 ? (
-                  // 缺口必须说出来：安静地展示一条更短的时间线是本项目定义过的静默降级。
-                  <span className="status-chip" data-state="fail">
-                    {event.gap_before} 条事件未同步
-                  </span>
-                ) : null}
-                {/* F4.3: 摘要展示与截断标记 */}
-                {event.summary}
-                {event.truncated ? (
-                  <span className="muted" title="摘要被截断至 400 字符">
-                    {' '}
-                    …（已截断）
-                  </span>
-                ) : null}
-              </td>
-            </tr>
-          ))}
+          {paginatedEvents.map((event, index) => {
+            const prev = index > 0 ? paginatedEvents[index - 1] : null;
+            const newPhase =
+              event.phase_tag && event.phase_tag !== prev?.phase_tag ? (
+                <tr key={`phase-${event.seq}`} className="event-phase-row">
+                  <td colSpan={3}>
+                    <strong>{PHASE_LABEL[event.phase_tag] ?? event.phase_tag}</strong>
+                  </td>
+                </tr>
+              ) : null;
+            return (
+              <Fragment key={event.seq}>
+                {newPhase}
+                <tr>
+                  <td className="mono" style={{ whiteSpace: 'nowrap' }}>
+                    #{event.seq}
+                  </td>
+                  <td className="mono muted" style={{ whiteSpace: 'nowrap' }}>
+                    {new Date(event.ts).toLocaleTimeString()}
+                  </td>
+                  <td>
+                    <span className="event-type" title={event.type}>
+                      {EVENT_TYPE_LABEL[event.type] ?? event.type}
+                    </span>
+                    {event.gap_before > 0 ? (
+                      // 缺口必须说出来：安静地展示一条更短的时间线是本项目定义过的静默降级。
+                      <span className="status-chip" data-state="fail">
+                        {event.gap_before} 条事件未同步
+                      </span>
+                    ) : null}
+                    {/* F4.3: 摘要展示与截断标记 */}
+                    {event.summary}
+                    {event.truncated ? (
+                      <span className="muted" title="摘要被截断至 400 字符">
+                        {' '}
+                        …（已截断）
+                      </span>
+                    ) : null}
+                  </td>
+                </tr>
+              </Fragment>
+            );
+          })}
         </tbody>
       </table>
       {/* 分页控制 */}
