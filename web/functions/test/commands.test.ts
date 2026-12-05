@@ -333,7 +333,9 @@ test('未知路径仍然 404，命令面没有兜底成功', async () => {
   assert.equal((await call(as('owner-1'), '/commands/')).code, 'not_found');
   // DELETE 已经是归档的正经入口（crud.test.ts 覆盖），这里换一个没有的动词。
   assert.equal((await call(as('owner-1'), '/projects/prj-listed', { method: 'PUT' })).code, 'not_found');
-  assert.equal((await call(as('owner-1'), '/files/papers/a.pdf')).code, 'not_found');
+  // `/files/…` 自切片 2 起是真路由（缺 external_id 回 invalid_input，见 files.test.ts），
+  // 未知路径的断言换一个确实没有的前缀。
+  assert.equal((await call(as('owner-1'), '/filez/papers/a.pdf')).code, 'not_found');
 });
 
 // --------------------------------------------------------------------------- 首页（无项目锚点）

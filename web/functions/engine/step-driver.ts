@@ -14,6 +14,8 @@
 import type { BackendErrorLike, Db } from '../deps.ts';
 import { CloudEngine, type CloudRun, type CloudTask, type RunPhase } from './cloud-engine.ts';
 import { executeTask as executeRealTask, paperInput, PaperInputRequiredError } from './task-executors.ts';
+import { hasLlmCredentials, LlmAuthError, type LlmProviderConfig, type LlmProviderKind } from './function-llm-adapter.ts';
+import { loadLlmConfig } from '../llm-config.ts';
 
 export interface StepRequest {
   project_id?: string;
@@ -72,6 +74,29 @@ export async function handleStep(
     return { action: 'completed', run, message: '运行已完成' };
   }
 
+  // 模型服务凭据（控制台"模型服务"配置，cloud_llm_config）：读一次，供阻断恢复与执行共用。
+  const project = await engine.getProjectById(run.project_id);
+  const configRow = project ? await loadLlmConfig(db, project.owner_id, BackendError) : null;
+  const llmProvider: LlmProviderConfig | null = configRow
+    ? { kind: configRow.provider as LlmProviderKind, baseUrl: configRow.base_url, model: configRow.model, apiKey: configRow.api_key }
+    : null;
+
+  // auth_required 阻断的恢复门：凭据就绪才放行，否则保持阻断（不烧任务重试次数）。
+  if (run.block_reason === 'auth_required') {
+    if (!hasLlmCredentials(llmProvider)) {
+      return { action: 'blocked', run, message: '模型服务凭据未配置或验证失败，请先在"模型服务"完成配置与校验。' };
+    }
+    // 凭据恢复时把因凭据失败耗尽次数的任务放回队列，否则 failedHere 会把运行永久卡死。
+    await db.from('cloud_task')
+      .update({ status: 'queued', started_at: null, ended_at: null })
+      .eq('run_id', run.id)
+      .eq('phase_tag', run.phase_tag)
+      .eq('status', 'failed')
+      .eq('error_class', 'LlmAuthError');
+    run = await engine.setRunPhase(run.id, run.phase_tag as RunPhase, { status: 'running', blockReason: null });
+    await engine.setStageProgress(run.id, run.phase_tag, 'active', { gateNote: '模型凭据已就绪，继续执行。', blockerCode: null });
+  }
+
   if (run.phase_tag === 'PAPER_ANALYSIS') {
     const analysisTasks = (await engine.listTasks(run.id)).filter((task) => task.kind === 'analyze_paper');
     const paperTasks = analysisTasks.filter((task) => task.status === 'queued');
@@ -95,7 +120,7 @@ export async function handleStep(
 
   const claim = await engine.claimNextTask(run.id, 'step-driver');
   if (claim) {
-    const result = await executeTaskUnit(engine, run, claim.task, claim.leaseEpoch);
+    const result = await executeTaskUnit(engine, run, claim.task, claim.leaseEpoch, llmProvider);
     return {
       action: result.run.status === 'blocked' ? 'blocked' : 'claimed',
       task: result.task,
@@ -200,6 +225,7 @@ async function executeTaskUnit(
   run: CloudRun,
   task: CloudTask,
   leaseEpoch: number,
+  llmProvider: LlmProviderConfig | null,
 ): Promise<{ task: CloudTask; run: CloudRun; events: Array<{ seq: number; type: string; summary: string }> }> {
   const events: Array<{ seq: number; type: string; summary: string }> = [];
 
@@ -214,7 +240,7 @@ async function executeTaskUnit(
   events.push({ seq: startEvent.seq, type: startEvent.type, summary: startEvent.summary });
 
   try {
-    const taskResult = await executeRealTask({ engine, run, task });
+    const taskResult = await executeRealTask({ engine, run, task, llmConfig: llmProvider });
 
     const committed = await engine.commitTask({
       taskId: task.id,
@@ -266,6 +292,22 @@ async function executeTaskUnit(
     if (err instanceof PaperInputRequiredError) {
       const blocked = await engine.setRunPhase(run.id, run.phase_tag as RunPhase, { status: 'blocked', blockReason: 'paper_input_required' });
       await engine.setStageProgress(run.id, run.phase_tag, 'blocked', { gateNote: err.message, blockerCode: 'paper_input_required' });
+      return { task: failed, run: blocked, events };
+    }
+    if (err instanceof LlmAuthError) {
+      // 凭据问题重试无意义：立刻阻断运行，等用户在控制台配置并验证后由恢复门放行。
+      const blocked = await engine.setRunPhase(run.id, run.phase_tag as RunPhase, { status: 'blocked', blockReason: 'auth_required' });
+      await engine.setStageProgress(run.id, run.phase_tag, 'blocked', { gateNote: '模型服务凭据未配置或验证失败。', blockerCode: 'auth_required' });
+      if (run.block_reason !== 'auth_required') {
+        const blockEvent = await engine.appendEvent({
+          runId: run.id,
+          type: 'run_blocked',
+          summary: '模型服务凭据未配置或验证失败，运行已暂停；在"模型服务"完成配置与校验后继续。',
+          phaseTag: run.phase_tag,
+          level: 'error',
+        });
+        events.push({ seq: blockEvent.seq, type: blockEvent.type, summary: blockEvent.summary });
+      }
       return { task: failed, run: blocked, events };
     }
     return { task: failed, run, events };

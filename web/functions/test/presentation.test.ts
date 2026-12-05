@@ -45,6 +45,48 @@ test('模拟实验经视图后不再变成真实完成，真实指标与规模�
   assert.equal(view.experiments[1].metrics.accuracy, 0.81);
 });
 
+test('实验执行细节：任务行与归属事件挂上实验，无关事件不串', async () => {
+  const fake = setup();
+  fake.seed('cloud_research_node', {
+    run_id: fake.run.id, node_id: 'experiment-exp-1', kind: 'experiment', status: 'completed',
+    detail: { status: 'simulated' },
+  });
+  fake.seed('cloud_task', {
+    run_id: fake.run.id, external_task_id: 'task-exp-1', kind: 'run_experiment',
+    status: 'succeeded', attempt: 1, max_attempts: 3,
+    started_at: '2026-11-29T00:00:00.000Z', ended_at: '2026-11-29T00:00:12.000Z',
+    error_summary: null, payload: { experiment_name: 'exp-1', idea_id: 'idea-1' },
+  });
+  fake.seed('cloud_task', {
+    run_id: fake.run.id, external_task_id: 'task-other', kind: 'run_experiment',
+    status: 'failed', attempt: 3, max_attempts: 3,
+    started_at: null, ended_at: null, error_summary: '爆炸了', payload: { experiment_name: 'exp-other' },
+  });
+  fake.seed('cloud_run_event', {
+    run_id: fake.run.id, seq: 1, ts: '2026-11-29T00:00:01.000Z', phase_tag: 'EXPERIMENTING',
+    type: 'experiment_started', summary: '开始执行 exp-1', truncated: false, level: 'info',
+    object_type: 'experiment', object_id: 'exp-1',
+  });
+  fake.seed('cloud_run_event', {
+    run_id: fake.run.id, seq: 2, ts: '2026-11-29T00:00:05.000Z', phase_tag: 'IDEA_GENERATION',
+    type: 'idea_generated', summary: '别的事件', truncated: false, level: 'info',
+    object_type: 'idea', object_id: 'idea-x',
+  });
+
+  const response = await projectView(fake.db, fake.viewer, 'presentation-project', fake.BackendError);
+  const view = await response.json();
+  const exp = view.experiments[0];
+  assert.equal(exp.execution.external_task_id, 'task-exp-1');
+  assert.equal(exp.execution.status, 'succeeded');
+  assert.equal(exp.execution.attempt, 1);
+  assert.equal(exp.execution.max_attempts, 3);
+  assert.equal(exp.execution.error_summary, null);
+  assert.equal(exp.events.length, 1, '只挂归属本实验的事件');
+  assert.equal(exp.events[0].type, 'experiment_started');
+  assert.equal(exp.events[0].summary, '开始执行 exp-1');
+  assert.equal(view.events.length, 2, '顶层事件列表照旧全量（含别的对象）');
+});
+
 test('缺少论文输入时立即阻断，零模型请求、零成功论文节点', async () => {
   const fake = setup();
   const engine = new CloudEngine(fake.db, fake.BackendError);

@@ -10,7 +10,7 @@
 
 ## 2. 数据模型
 
-新迁移 `web/migrations/0008_material_and_file.sql`（含 `cloud_material`、`cloud_file` 与可选 `cloud_file_blob` 三表；**受管 DDL 子集：无 CHECK/触发器/数组/numeric/事务/部分索引**，`CLOUD_NATIVE_REFACTOR_PLAN.md:221`——`DEFAULT gen_random_uuid()`/`DEFAULT now()` 沿用 0007 既有写法（accounts 流程已证实可用），其余初值（如 `status`）在 Function 代码里显式生成，不依赖未证实的默认值行为；迁移经平台 `create_database_migration`/`apply_database_migration` 受管工具执行，SQL 文件是契约记录，见 `SCHEMA_DRIFT.md:15`）：
+新迁移 `web/migrations/0008_cloud_material.sql` 建 `cloud_material`；`cloud_file`（与可选 `cloud_file_blob`）随文件切片在 `0009` 落地，避免先建一张空等重塑的表。**受管 DDL 子集：无 CHECK/触发器/数组/numeric/事务/部分索引**，`CLOUD_NATIVE_REFACTOR_PLAN.md:221`——`DEFAULT gen_random_uuid()`/`DEFAULT now()` 沿用 0007 既有写法（accounts 流程已证实可用），其余初值（如 `status`）在 Function 代码里显式生成，不依赖未证实的默认值行为；迁移经平台 `create_database_migration`/`apply_database_migration` 受管工具执行，SQL 文件是契约记录，见 `SCHEMA_DRIFT.md:15`）：
 
 ```sql
 CREATE TABLE app.cloud_material (
@@ -32,6 +32,7 @@ CREATE TABLE app.cloud_material (
 );
 CREATE INDEX ON app.cloud_material (project_id, status);
 
+-- 以下为 0009（文件切片）的建表契约，不随 0008 执行
 CREATE TABLE app.cloud_file (
   id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   project_id        uuid NOT NULL REFERENCES app.cloud_project(id),
@@ -219,7 +220,7 @@ interface FileStore {
    c. 函数内 `request.formData()` multipart 解析（平台网关是否放行 multipart content-type）；
    d. 8 MiB 内请求体实测回读（复用 `/probe/body` 观测口径）。
 1. **存储 spike + FileStore**：`storage.ts` 适配器 + db 底座，测试 14（降级）。
-2. **文件迁移 + 四路由**：0008 迁移（两表）、上传/列表/下载/删除，测试 8–13。
+2. **文件迁移 + 四路由**：0009 迁移（`cloud_file`）、上传/列表/下载/删除，测试 8–13。
 3. **材料迁移 + 模型**：`materials.ts` 的 upsert/限额/脱敏读，测试 1–5、7。
 4. **回填 + 恢复**：写路由接回填与 step 触发，测试 6（恢复闭环）。
 5. **视图**：`views/materials` + `views/files` + `views/stage.input_checklist` + `block_detail.can_supply`，测试 4。

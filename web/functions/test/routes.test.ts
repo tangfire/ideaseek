@@ -462,6 +462,31 @@ test('机器凭据两条路都认：自定义头是部署态唯一可用的那�
   );
 });
 
+test('界面签发的同步凭据必须能直接开门（F16.1 形状与 ≥32 下限一致）', async () => {
+  // 回归背景：tokenCreate 曾按 8 字节（16 hex）签发，而 authenticateSyncToken 的
+  // ≥32 下限先于它存在——每张 UI 凭据都 401，签发/列表/吊销的界面测试全绿也发现不了。
+  const { as } = await build();
+  const created = await call(as('owner-1'), '/views/tokens', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ label: 'diag-verify', scopes: ['push', 'diagnostics'], project_scope: [] }),
+  });
+  assert.equal(created.status, 200, created.raw);
+  const plain = String(created.json.plain_token ?? '');
+  assert.ok(plain.length >= 32, `明文 ${plain.length} 字符过不了 token.ts 的 ≥32 下限`);
+  assert.equal((await call(as(null), '/probe/db', { headers: sync(plain) })).status, 200, '签发即能开诊断门');
+  const pushOnly = await call(as('owner-1'), '/views/tokens', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ label: 'push-only', scopes: ['push'], project_scope: [] }),
+  });
+  assert.equal(
+    (await call(as(null), '/probe/db', { headers: sync(String(pushOnly.json.plain_token ?? '')) })).status,
+    403,
+    'push 范围照旧开不了诊断门',
+  );
+});
+
 // ---------------------------------------------------------------------------
 // /app/step：配额闸门与归属
 // ---------------------------------------------------------------------------
@@ -539,4 +564,51 @@ test('/app/step 归属：陌生登录者步进别人的项目 = idle，不是悄
   const res = await call(as('stranger-1'), '/app/step', stepBody({ project_id: 'prj-listed' }));
   assert.equal(res.status, 200);
   assert.equal(res.json.action, 'idle');
+});
+
+test('/probe/storage 本地如实报"没注入"，不假装往返成功', async () => {
+  const { as } = await build();
+  const handle = as(null);
+  // 无凭据照旧 401——新探针不另开一道不设防的门。
+  assert.equal((await call(handle, '/probe/storage', { method: 'POST' })).status, 401);
+  const hit = await call(handle, '/probe/storage', { method: 'POST', headers: sync(DIAG_TOKEN) });
+  assert.equal(hit.status, 200, hit.raw);
+  assert.equal(hit.json.ok, true);
+  // 本地既无 QODER_STORAGE env 也无 _qoder/storage.mjs：两处都走失败分支，
+  // 读数必须如实（部署态的真往返是 spike 验收项，不在本地层假装通过）。
+  assert.equal(hit.json.env_has_qoder_storage, false);
+  assert.equal(hit.json.module_injected, false);
+  assert.match(String(hit.json.roundtrip), /^import_failed:/);
+  assert.equal(hit.json.content_matched, null, '没跑成往返就没有匹配结论');
+});
+
+test('/probe/multipart：FormData 往返可解析，非 multipart 如实报非 multipart', async () => {
+  const { as } = await build();
+  const handle = as(null);
+  assert.equal((await call(handle, '/probe/multipart', { method: 'POST' })).status, 401);
+
+  const plain = await call(handle, '/probe/multipart', {
+    method: 'POST',
+    headers: { ...sync(DIAG_TOKEN), 'content-type': 'text/plain' },
+    body: 'not a form',
+  });
+  assert.equal(plain.status, 200, plain.raw);
+  assert.equal(plain.json.content_type, 'non_multipart');
+  assert.equal(plain.json.parsed, false);
+
+  const form = new FormData();
+  form.append('file', new Blob(['hello-probe'], { type: 'text/plain' }), 'probe.txt');
+  form.append('path', 'papers/probe.txt');
+  const hit = await call(handle, '/probe/multipart', { method: 'POST', headers: sync(DIAG_TOKEN), body: form });
+  assert.equal(hit.status, 200, hit.raw);
+  assert.equal(hit.json.content_type, 'multipart');
+  assert.equal(hit.json.parsed, true, String(hit.json.parse_error ?? ''));
+  const fields = hit.json.fields as Array<{ name: string; size: number; is_file: boolean }>;
+  assert.deepEqual(
+    fields.map((f) => f.name).sort(),
+    ['file', 'path'],
+  );
+  const fileField = fields.find((f) => f.name === 'file')!;
+  assert.equal(fileField.is_file, true);
+  assert.equal(fileField.size, 'hello-probe'.length);
 });

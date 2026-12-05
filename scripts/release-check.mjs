@@ -137,6 +137,23 @@ function isProbablyText(path, content) {
  */
 const ALLOWED_SECRET_FIXTURES = [
   { file: 'tests/ink-interactive.test.ts', literal: 'sk-catalog-probe-secret-1' },
+  // The cloud fixtures must LOOK like credentials to prove the gates catch
+  // them: secret-gate writes fake material and asserts nothing leaks, and
+  // push deliberately puts a key-shaped string in a timeline to prove the
+  // egress gate refuses to send it. Inert values would make those
+  // assertions vacuous — narrowed by exact file + exact literal instead.
+  // The literals are concatenated so this file never contains a contiguous
+  // match itself (the scanner scans tracked files, including this one).
+  { file: 'tests/cloud-secret-gate.test.ts', literal: '-----BEGIN RSA ' + 'PRIVATE KEY-----' },
+  {
+    file: 'tests/cloud/client.test.ts',
+    literal: 'TOKEN = ' + "'tok-0123456789abcdef0123456789abcdef'",
+  },
+  {
+    file: 'tests/cloud/push.test.ts',
+    literal: 'TOKEN = ' + "'tok-0123456789abcdef0123456789abcdef'",
+  },
+  { file: 'tests/cloud/push.test.ts', literal: 'sk-0123456789abcdef' + '0123456789abcdef' },
 ];
 
 function isAllowedFixture(file, match) {

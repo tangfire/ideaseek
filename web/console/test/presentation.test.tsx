@@ -46,6 +46,35 @@ describe('实验结果真实性', () => {
   });
 });
 
+describe('实验执行详情', () => {
+  it('任务记录与归属事件展开可见，模拟边界照旧声明', () => {
+    const html = renderToStaticMarkup(<ExperimentResults experiments={[{
+      external_spec_id: 'experiment-exp-1', idea_id: 'idea-1', scale: null,
+      status: 'simulated',
+      execution: {
+        external_task_id: 'task-exp-1', status: 'succeeded', attempt: 1, max_attempts: 3,
+        started_at: '2026-11-29T00:00:00.000Z', ended_at: '2026-11-29T00:00:12.000Z', error_summary: null,
+      },
+      events: [{ ts: '2026-11-29T00:00:01.000Z', type: 'experiment_started', summary: '开始执行 exp-1', level: 'info' }],
+    }]} />);
+    expect(html).toContain('执行详情');
+    expect(html).toContain('task-exp-1');
+    expect(html).toContain('第 1 次');
+    expect(html).toContain('上限 3');
+    expect(html).toContain('12.0 秒');
+    expect(html).toContain('开始执行 exp-1');
+    expect(html).toContain('模拟执行');
+    expect(html).toContain('未运行真实代码');
+  });
+
+  it('没有执行记录时不渲染空的执行详情块', () => {
+    const html = renderToStaticMarkup(<ExperimentResults experiments={[{
+      external_spec_id: 'experiment-bare', idea_id: null, scale: null, status: 'completed',
+    }]} />);
+    expect(html).not.toContain('执行详情');
+  });
+});
+
 it('无来源的旧论文明确待核验，不显示已解析', () => {
   const html = renderToStaticMarkup(<PaperCardList papers={[{
     external_paper_id: 'old', title: '旧论文', parse_status: 'input_unverified',

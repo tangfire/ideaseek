@@ -25,6 +25,11 @@ export interface RunSummary {
     kind: string;
     message: string;
     next?: string;
+    /** 只有可写（Owner）才为真：只读读者的阻断卡不挂"去补充"动作。 */
+    can_supply?: boolean;
+    material_kinds?: string[];
+    /** auth_required 时为真：Owner 可就地打开模型服务配置表单。 */
+    can_configure?: boolean;
   } | null;
 }
 
@@ -47,6 +52,8 @@ export interface StageTask {
   started_at: string | null;
   ended_at: string | null;
   simulated: boolean;
+  /** 缺口清单：由 task kind 与 payload 推导；正文/摘要任一存在即满足。 */
+  input_checklist?: Array<{ need: string; have: boolean; action: string | null }>;
   input: Array<{ label: string; value: TaskDetailValue; truncated: boolean }>;
   output: Array<{ label: string; value: TaskDetailValue; truncated: boolean }>;
 }
@@ -213,6 +220,18 @@ export interface ExperimentResult {
   status: string;
   metrics?: Record<string, number> | null;
   verdict?: string | null;
+  /** 执行记录：来自 run_experiment 任务行，模拟执行也有真实的时间与尝试数。 */
+  execution?: {
+    external_task_id: string;
+    status: string;
+    attempt: number;
+    max_attempts: number | null;
+    started_at: string | null;
+    ended_at: string | null;
+    error_summary: string | null;
+  } | null;
+  /** 归属这条实验的运行事件（object_id 匹配，最多最近 10 条）。 */
+  events?: Array<{ ts: string; type: string; summary: string; level: string }>;
   metric_rows?: Array<{
     name: string;
     value: number;

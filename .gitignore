@@ -32,6 +32,8 @@ coverage/
 
 # Large/private files
 *.pdf
+# …except the handcrafted browser-test fixture (676B, generated, no user content)
+!web/console/test/fixtures/*.pdf
 *.zip
 *.tar
 *.tar.gz
@@ -52,6 +54,9 @@ research.yaml.bak-*
 # stale locks moved aside when Windows would not delete them (discardStaleLock)
 .build-lock.stale*/
 .local/
+# Browser journey artifacts (playwright-cli sessions, screenshots)
+.playwright-cli/
+output/
 
 # local agent scratch: gate/review logs, probe dumps, editor state
 /*.log

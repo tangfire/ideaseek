@@ -34,6 +34,8 @@ import { resolveTabParam, setParam, useUrlState } from './url-state';
 import { StageDetails } from './stage-details';
 import { ExperimentEvidence } from './experiment-evidence';
 import { Resources } from './resources';
+import { MaterialForm } from './materials';
+import { LlmConfigForm, LlmConfigSection } from './llm-config';
 import { ExpandableText } from './expandable-text';
 import { ProjectTabs } from './project-tabs';
 import {
@@ -315,7 +317,19 @@ export function Chips({ run }: { run: RunSummary }) {
  * 与科学失败（FAILED/FAILED_RECOVERABLE）视觉分离（F2.4）：阻塞是"还在等"，
  * 失败是"已经停了"。两者的用户动作完全不同。
  */
-function BlockReasonCard({ run }: { run: RunSummary }) {
+function BlockReasonCard({
+  run,
+  projectId,
+  onSupplied,
+  onConfigured,
+}: {
+  run: RunSummary;
+  projectId: string;
+  onSupplied?: () => void | Promise<void>;
+  onConfigured?: () => void | Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [configOpen, setConfigOpen] = useState(false);
   if (!run.block_reason && !run.block_detail) return null;
   const detail = run.block_detail;
   const kind = detail?.kind ?? run.status ?? 'BLOCKED';
@@ -338,6 +352,26 @@ function BlockReasonCard({ run }: { run: RunSummary }) {
           下一步：<code className="mono">{next}</code>
         </p>
       ) : null}
+      {detail?.can_supply ? (
+        <>
+          <button className="btn-primary" style={{ marginTop: 8 }} onClick={() => setOpen(!open)}>
+            {open ? '收起材料表单' : '补充论文'}
+          </button>
+          {open ? (
+            <MaterialForm projectId={projectId} runExternalId={run.external_run_id} onSupplied={onSupplied} />
+          ) : null}
+        </>
+      ) : null}
+      {detail?.can_configure ? (
+        <>
+          <button className="btn-secondary" style={{ marginTop: 8 }} onClick={() => setConfigOpen(!configOpen)}>
+            {configOpen ? '收起配置' : '配置模型'}
+          </button>
+          {configOpen ? (
+            <LlmConfigForm onSaved={onConfigured} onCancel={() => setConfigOpen(false)} />
+          ) : null}
+        </>
+      ) : null}
     </div>
   );
 }
@@ -351,7 +385,7 @@ function deriveNextFromReason(kind: string, blockReason: string | null | undefin
     case 'NETWORK_BLOCKED':
       return '检查网络连接后继续运行';
     case 'USER_INPUT_REQUIRED':
-      return '在审批信箱中回应提示';
+      return '补充论文正文或摘要后继续运行';
     case 'PROTOCOL_REVIEW':
       return '在审批信箱中确认协议';
     default:
@@ -866,6 +900,33 @@ function ConsoleLayout({ children }: { children: ReactElement }) {
             </li>
           ) : null}
         </ul>
+        <div className="sidebar-section">
+          <div className="sidebar-section-title">文档</div>
+          <ul className="sidebar-nav">
+            <li>
+              <a href="https://gitee.com/tangfire216/ideaseek" target="_blank" rel="noopener">
+                项目文档
+              </a>
+            </li>
+          </ul>
+        </div>
+        <div className="sidebar-section">
+          <div className="sidebar-section-title">运行位置</div>
+          <ul className="sidebar-nav">
+            <li>
+              <span className="muted" style={{ padding: '8px 16px', fontSize: 13 }}>
+                任务在云端执行
+              </span>
+            </li>
+            <li>
+              <span className="muted" style={{ padding: '8px 16px', fontSize: 13 }}>
+                保持项目页面打开以继续推进
+              </span>
+            </li>
+          </ul>
+        </div>
+        {/* 账号固定在侧栏左下角（常见应用惯例）：桌面端 margin-top:auto 钉底，
+            窄屏其它 section 隐藏，它仍紧跟横向导航，顺序不变。 */}
         <div className="sidebar-section sidebar-account">
           <div className="sidebar-section-title">账号</div>
           <ul className="sidebar-nav">
@@ -913,31 +974,6 @@ function ConsoleLayout({ children }: { children: ReactElement }) {
                 </li>
               </>
             )}
-          </ul>
-        </div>
-        <div className="sidebar-section">
-          <div className="sidebar-section-title">文档</div>
-          <ul className="sidebar-nav">
-            <li>
-              <a href="https://gitee.com/tangfire216/ideaseek" target="_blank" rel="noopener">
-                项目文档
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div className="sidebar-section">
-          <div className="sidebar-section-title">运行位置</div>
-          <ul className="sidebar-nav">
-            <li>
-              <span className="muted" style={{ padding: '8px 16px', fontSize: 13 }}>
-                任务在云端执行
-              </span>
-            </li>
-            <li>
-              <span className="muted" style={{ padding: '8px 16px', fontSize: 13 }}>
-                保持项目页面打开以继续推进
-              </span>
-            </li>
           </ul>
         </div>
       </aside>
@@ -1584,7 +1620,28 @@ function Project({ id }: { id: string }) {
             {latest ? (
               <>
                 <Chips run={latest} />
-                <BlockReasonCard run={latest} />
+                <BlockReasonCard
+                  run={latest}
+                  projectId={id}
+                  onSupplied={async () => {
+                    // 登记成功即推进一步，把阻断解除落到运行面上；失败不覆盖登记结果，
+                    // 用户仍可用上方「继续运行」重试。
+                    await mutateJson(`/functions/v1/app/app/step`, {
+                      method: 'POST',
+                      body: JSON.stringify({ project_id: id, external_run_id: latest.external_run_id }),
+                    }).catch(() => undefined);
+                    await refetch();
+                  }}
+                  onConfigured={async () => {
+                    // 凭据校验通过即推进一步：恢复门放行、阻断卡随 refetch 消失，
+                    // 用户自然回到概览入口；步进失败不影响已保存的配置。
+                    await mutateJson(`/functions/v1/app/app/step`, {
+                      method: 'POST',
+                      body: JSON.stringify({ project_id: id, external_run_id: latest.external_run_id }),
+                    }).catch(() => undefined);
+                    await refetch();
+                  }}
+                />
               </>
             ) : (
               <p className="muted">云端还没有这个项目的运行。</p>
@@ -1639,7 +1696,12 @@ function Project({ id }: { id: string }) {
           <AuditSection projectId={id} urlParams={urlParams} updateUrl={updateUrl} />
         ) : null}
 
-        {active === '设置' ? <SettingsPanel projectId={id} view={view} /> : null}
+        {active === '设置' ? (
+          <>
+            {view.writable ? <LlmConfigSection /> : null}
+            <SettingsPanel projectId={id} view={view} />
+          </>
+        ) : null}
         {active === '协作' ? <AccessPanel projectId={id} view={view} /> : null}
       </section>
     </>
@@ -1904,6 +1966,15 @@ function ClaimList({ claims }: { claims: ClaimRow[] }) {
  * F10.4: 协议详情——锁定的 ExperimentalProtocol 与规则来源。
  * F10.5: 失败分类——failure-diagnosis 的层级与证据摘录。
  */
+function executionDuration(startedAt: string | null, endedAt: string | null): string {
+  if (!startedAt || !endedAt) return '未记录';
+  const ms = Date.parse(endedAt) - Date.parse(startedAt);
+  if (!Number.isFinite(ms) || ms < 0) return '未记录';
+  if (ms < 1000) return `${ms} 毫秒`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} 秒`;
+  return `${Math.floor(ms / 60_000)} 分 ${Math.round((ms % 60_000) / 1000)} 秒`;
+}
+
 export function ExperimentResults({ experiments, ideas, onNavigate }: {
   experiments: ExperimentResult[]; ideas?: IdeaSummary[]; onNavigate?: OutputNavigation;
 }) {
@@ -1949,6 +2020,78 @@ export function ExperimentResults({ experiments, ideas, onNavigate }: {
                 {labelOf(exp.status)}
               </span>
             </div>
+            {/* 执行细节：任务尝试、起止耗时与归属事件——模拟执行也有真实过程记录 */}
+            {exp.execution || (exp.events && exp.events.length > 0) ? (
+              <details className="experiment-source" style={{ marginTop: 4 }}>
+                <summary>执行详情</summary>
+                {exp.execution ? (
+                  <dl>
+                    <div>
+                      <dt>任务</dt>
+                      <dd className="mono">{exp.execution.external_task_id}</dd>
+                    </div>
+                    <div>
+                      <dt>执行状态</dt>
+                      <dd>
+                        {labelOf(exp.execution.status)}（{exp.execution.status}）
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>尝试</dt>
+                      <dd>
+                        第 {exp.execution.attempt} 次
+                        {exp.execution.max_attempts !== null ? ` / 上限 ${exp.execution.max_attempts}` : ''}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>开始时间</dt>
+                      <dd>
+                        {exp.execution.started_at
+                          ? new Date(exp.execution.started_at).toLocaleString()
+                          : '未记录'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>结束时间</dt>
+                      <dd>
+                        {exp.execution.ended_at
+                          ? new Date(exp.execution.ended_at).toLocaleString()
+                          : '未记录'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>耗时</dt>
+                      <dd>{executionDuration(exp.execution.started_at, exp.execution.ended_at)}</dd>
+                    </div>
+                    {exp.execution.error_summary ? (
+                      <div>
+                        <dt>失败原因</dt>
+                        <dd>{exp.execution.error_summary}</dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                ) : (
+                  <p className="muted">没有找到这条实验的执行任务记录。</p>
+                )}
+                {exp.events && exp.events.length > 0 ? (
+                  <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+                    {exp.events.map((event, index) => (
+                      <li key={`${event.ts}-${index}`} style={{ fontSize: 14, marginBottom: 4 }}>
+                        <span className="mono muted" style={{ whiteSpace: 'nowrap' }}>
+                          {new Date(event.ts).toLocaleString()}
+                        </span>{' '}
+                        {event.summary}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {exp.status === 'simulated' ? (
+                  <p className="muted" style={{ fontSize: 14, margin: '8px 0 0' }}>
+                    当前为模拟执行：未运行真实代码，这里只记录任务过程；代码、日志与实测指标在真实执行接入后出现。
+                  </p>
+                ) : null}
+              </details>
+            ) : null}
             {/* F10.1: 指标表 */}
             {exp.status === 'simulated' ? (
               <p className="muted">此步骤仅演示流程，尚未执行实验，不提供科研指标或有效性结论。</p>

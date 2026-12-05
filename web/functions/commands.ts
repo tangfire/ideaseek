@@ -78,7 +78,7 @@ interface AgentRow {
 // ---------------------------------------------------------------------------
 
 /** 相对路径、不含 `..`、不是绝对路径、不带 Windows 盘符与 `~`。 */
-function isSafeRelativePath(value: unknown): value is string {
+export function isSafeRelativePath(value: unknown): value is string {
   if (typeof value !== 'string' || value.length === 0 || value.length > 200) return false;
   if (value.startsWith('/') || value.startsWith('\\') || value.startsWith('~')) return false;
   if (/^[a-zA-Z]:/.test(value)) return false;
@@ -526,8 +526,8 @@ async function ownedProject(db: Db, viewer: Viewer, externalId: string, BackendE
   return project;
 }
 
-/** 改动/归档/恢复都留痕：台账那行就是 cloud_command 本身，直接标 succeeded。 */
-async function auditWrite(
+/** 改动/归档/恢复都留痕：台账那行就是 cloud_command 本身，直接标 succeeded。材料登记/删除 复用同一条路径。 */
+export async function auditWrite(
   db: Db,
   ownerId: string,
   projectId: string,

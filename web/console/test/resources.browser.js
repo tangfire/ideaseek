@@ -31,6 +31,10 @@ async (page) => {
     if (url.pathname.endsWith('/auth/me')) body = { ok: true, username: 'browser-review', owner_id: 'owner-review' };
     else if (url.pathname.endsWith('/views/project')) body = view(url.searchParams.get('external_id'));
     else if (url.pathname.endsWith('/live')) body = { frames: [] };
+    else if (url.pathname.endsWith('/views/materials')) body = { ok: true, materials: [], truncated: false };
+    else if (url.pathname.endsWith('/views/files')) body = {
+      ok: true, capability: { max_file_bytes: 7340032, storage_backend: 'qoder_storage' }, files: [], truncated: false,
+    };
     else if (url.pathname.endsWith('/views/resources')) {
       resourceRequests++;
       if (delayed) { delayed = false; await new Promise((resolve) => { releaseOld = resolve; }); }
@@ -49,7 +53,8 @@ async (page) => {
   await panel.getByText('尚缺论文正文或摘要', { exact: true }).waitFor();
   check(resourceRequests > 0, '材料没有按需读取');
   await panel.getByText('此处每类最多展示最新 100 条记录，数量不代表运行总量。', { exact: true }).waitFor();
-  check((await panel.innerText()).includes('论文上传、数据集接入及代码包/报告下载尚未接通'), '没有解释不可用功能');
+  check((await panel.innerText()).includes('PDF、TXT、CSV、JSON；存放于 papers/、datasets/ 或 reports/ 下。'), '没有说明上传范围');
+  check((await panel.innerText()).includes('当前尚未接通文件预览与下载'), '没有如实说明引用文件仍不可下载');
   const row = panel.locator('.resource-list > li').filter({ has: page.locator('strong', { hasText: '材料测试论文' }) }).first();
   await row.getByRole('button', { name: '查看输入与产出', exact: true }).focus();
   await page.keyboard.press('Enter');
@@ -71,7 +76,8 @@ async (page) => {
   check(!(await simulated.innerText()).includes('0.9997'), '模拟详情显示了指标');
   await simulated.getByRole('button', { name: '收起记录', exact: true }).click();
   for (const text of ['已登记提交 · report', '暂存中 · 尚未提交 · report', '已中止 · report']) await panel.getByText(text, { exact: true }).waitFor();
-  check(await panel.locator('a,[download],input[type=file]').count() === 0, '生成无法兑现的上传或下载入口');
+  check(await panel.locator('input[type=file]').count() === 2, '材料中心应有两个上传入口：文件区与分析表单');
+  check(await panel.locator('.file-list a,.file-list [download],.file-list button').count() === 0, '空文件清单生成了无法兑现的动作');
   const widths = [];
   for (const width of [1440, 1024, 900, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });

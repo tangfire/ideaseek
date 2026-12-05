@@ -4,13 +4,20 @@
  * 每个函数对应 step-driver 里一种 task.kind，输入是任务载荷 + 上下文，
  * 输出是结构化结果（入库 + 写 outbox）。单次执行 ≤45s。
  */
-import { callLlm, type LlmCallResult } from './function-llm-adapter.ts';
+import { callLlm, type LlmCallInput, type LlmCallResult, type LlmProviderConfig } from './function-llm-adapter.ts';
 import type { CloudEngine, CloudRun, CloudTask } from './cloud-engine.ts';
 
 export interface TaskExecutionContext {
   engine: CloudEngine;
   run: CloudRun;
   task: CloudTask;
+  /** Owner 的模型服务配置（step-driver 读 cloud_llm_config 注入；null=未配置）。 */
+  llmConfig?: LlmProviderConfig | null;
+}
+
+/** 所有 Class A 调用的唯一出口：把 Owner 配置带上，缺省时 adapter 走注入/环境回退。 */
+function ctxCallLlm(ctx: TaskExecutionContext, input: Omit<LlmCallInput, 'provider'>): Promise<LlmCallResult> {
+  return callLlm({ ...input, provider: ctx.llmConfig ?? undefined });
 }
 
 // 粗略成本估算：DeepSeek 约 $0.14/1M input tokens, $0.28/1M output tokens
@@ -74,7 +81,7 @@ export async function executeAnalyzePaper(ctx: TaskExecutionContext): Promise<Re
   const input = paperInput(paperPayload);
   if (input === null) throw new PaperInputRequiredError();
 
-  const result = await callLlm({
+  const result = await ctxCallLlm(ctx, {
     instruction: 'Analyze this research paper and extract its core structure: the problem it addresses, the method it proposes, the key claims it makes with confidence levels, and any unresolved questions or limitations.',
     inputs: [{ name: 'Paper content', content: input.text.slice(0, 12_000) }],
     outputSchema: PAPER_ANALYSIS_SCHEMA,
@@ -165,7 +172,7 @@ export async function executeGenerateIdea(ctx: TaskExecutionContext): Promise<Re
 
   const researchQuestion = ctx.run.question ?? 'Open research question not specified';
 
-  const result = await callLlm({
+  const result = await ctxCallLlm(ctx, {
     instruction: `Based on the analyzed papers below and the research question, generate a novel research idea. The idea should:
 1. Address at least one "unknown" or gap identified in the papers
 2. Be feasible to validate with computational experiments
@@ -235,7 +242,7 @@ export async function executeGenerateIdea(ctx: TaskExecutionContext): Promise<Re
 // ---------------------------------------------------------------------------
 
 export async function executeCalibrate(ctx: TaskExecutionContext): Promise<Record<string, unknown>> {
-  const result = await callLlm({
+  const result = await ctxCallLlm(ctx, {
     instruction: 'Evaluate whether this research question is well-formed for an automated research workflow. Return a calibration assessment.',
     inputs: [{ name: 'Research question', content: ctx.run.question ?? 'Not specified' }],
     outputSchema: `calibration-v1: {"feasible": boolean, "strategy": "starter|standard|research", "estimated_papers": number, "notes": "string"}`,
@@ -296,7 +303,7 @@ export async function executeDiscoverComparison(ctx: TaskExecutionContext): Prom
 
   const researchQuestion = ctx.run.question ?? 'Open research question not specified';
 
-  const result = await callLlm({
+  const result = await ctxCallLlm(ctx, {
     instruction: `Based on the research question and analyzed papers, discover relevant comparison methods/baselines. 
 For each comparison, identify:
 1. The method name and type (official implementation, community implementation, or reimplementation)
@@ -495,7 +502,7 @@ export async function executePrepareData(ctx: TaskExecutionContext): Promise<Rec
     return `Paper: ${r.title ?? p.external_task_id}\nMethod: ${r.method_summary ?? 'N/A'}\nUnknowns: ${JSON.stringify(r.unknowns ?? [])}`;
   });
 
-  const result = await callLlm({
+  const result = await ctxCallLlm(ctx, {
     instruction: 'Design a concrete data preparation plan for this research question: which datasets to obtain, how to preprocess them, how to split them, and what data risks (leakage, bias, size) to watch for. The plan must be executable by a computational experiment pipeline.',
     inputs: [
       { name: 'Research question', content: ctx.run.question ?? 'Not specified' },
@@ -554,7 +561,7 @@ export async function executeProposeProtocol(ctx: TaskExecutionContext): Promise
   const dataPlan = nodes.find((n) => n.kind === 'data_plan' && n.status === 'succeeded');
   const comparisons = nodes.find((n) => n.kind === 'comparison_discovery');
 
-  const result = await callLlm({
+  const result = await ctxCallLlm(ctx, {
     instruction: 'Propose a rigorous evaluation protocol for this research question: metrics with precise definitions, baselines, an ordered experimental procedure, stopping criteria, and threats to validity. The protocol must make results reproducible and comparable.',
     inputs: [
       { name: 'Research question', content: ctx.run.question ?? 'Not specified' },
@@ -613,7 +620,7 @@ export async function executeScreenIdea(ctx: TaskExecutionContext): Promise<Reco
     return { screened: 0, advanced: 0, rejected: 0, note: '没有待评审的 idea' };
   }
 
-  const result = await callLlm({
+  const result = await ctxCallLlm(ctx, {
     instruction: 'Screen each research idea below against the research question. For each idea return a verdict (advance or reject), a 0-10 score, and a one-sentence reason. Reject ideas that are infeasible, untestable, or duplicate existing work. Return one screening entry per idea, using the exact idea_id given.',
     inputs: [
       { name: 'Research question', content: ctx.run.question ?? 'Not specified' },

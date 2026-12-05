@@ -83,6 +83,13 @@ body {
   padding: 16px 0;
   flex-shrink: 0;
   overflow-y: auto;
+  /* 弹性列 + 吸附视口：账号区靠 margin-top:auto 钉在左下角（常见应用惯例），
+     主内容再长，账号也始终可见；侧栏内部超高时自己滚。 */
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100vh;
 }
 
 .sidebar-header {
@@ -444,6 +451,8 @@ textarea::placeholder {
 
 .sidebar-account {
   overflow-wrap: anywhere;
+  /* 钉在侧栏底部；内容超高时 margin 自动归零，照常滚动。 */
+  margin-top: auto;
 }
 
 input:focus,
@@ -515,6 +524,8 @@ a:hover {
     border-right: none;
     border-bottom: 1px solid var(--line);
     padding: 12px 0;
+    position: static;
+    height: auto;
   }
 
   .sidebar-nav {

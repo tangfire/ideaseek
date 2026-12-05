@@ -25,6 +25,8 @@ async (page) => {
       body = { ok: true, action: nextAction, message: `步骤 ${calls.length}：${nextAction}` };
     } else if (url.pathname.endsWith('/live')) {
       body = { frames: [] };
+    } else if (url.pathname.endsWith('/views/llm-config')) {
+      body = { ok: true, configured: false, provider: null, base_url: null, model: null, validated_at: null };
     } else {
       throw new Error(`未声明的测试请求：${url.pathname}`);
     }

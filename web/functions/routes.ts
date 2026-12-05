@@ -18,6 +18,10 @@ import { accessView, grantCreate, grantRevoke, shareCreate, shareRevoke } from '
 import { stepView } from './engine/step-driver.ts';
 import { registerAccount, loginAccount, logoutAccount, authMe } from './accounts.ts';
 import { resourceView } from './resources.ts';
+import { materialCreateView, materialListView, materialDeleteView } from './materials.ts';
+import { fileUploadView, fileListView, fileDownloadView, fileDeleteView } from './files.ts';
+import { llmConfigView, llmConfigSave } from './llm-config.ts';
+import { fileStore } from './storage.ts';
 
 export interface Deps {
   db: Db;
@@ -157,6 +161,96 @@ export function application(deps: Deps) {
       // 网关会先返回 413，读不到 body 也算一次有效观测。
       const { bytes, truncated } = await readBounded(request, BODY_PROBE_CAP);
       return Response.json({ ok: true, received_bytes: bytes, aborted_at_cap: truncated });
+    }
+
+    // 切片 0a（HIGH_LEVEL_DESIGN_PAPER_MATERIAL.md §7）：QODER_STORAGE 模块是否注入、
+    // put/get/remove 往返是否成立。只报布尔、字节数与耗时，不回显任何对象内容或服务端细节。
+    //
+    // 动态 import 放在 handler 里而不是模块顶层：`_qoder/storage.mjs` 只在部署期由
+    // 平台注入（同 backend.mjs 的前科，index.ts:7-13），顶层静态 import 一旦该模块
+    // 缺失会让**整个站点 boot 失败**——探针的职责是如实报告"没注入"，不是把站打挂。
+    if (path === '/probe/storage' && request.method === 'POST') {
+      await requireDiagnostic(request, db, BackendError);
+      const started = Date.now();
+      let envHasStorage = false;
+      try {
+        envHasStorage = Object.keys((Deno as unknown as { env: { toObject(): Record<string, string> } }).env.toObject()).includes(
+          'QODER_STORAGE',
+        );
+      } catch {
+        envHasStorage = false;
+      }
+
+      let moduleInjected: boolean;
+      let roundtrip = 'not_attempted';
+      let uploadedBytes = 0;
+      let matched: boolean | null = null;
+      try {
+        const mod = (await import('./_qoder/storage.mjs')) as {
+          storage?: {
+            upload(path: string, bytes: Uint8Array, options?: Record<string, unknown>): Promise<unknown>;
+            download(path: string): Promise<Response>;
+            remove(paths: string[]): Promise<unknown>;
+          };
+        };
+        moduleInjected = typeof mod.storage?.upload === 'function';
+        if (mod.storage) {
+          const key = `probe/${crypto.randomUUID()}.txt`;
+          const payload = new TextEncoder().encode(`ideaseek-storage-probe-${Date.now()}`);
+          uploadedBytes = payload.byteLength;
+          try {
+            await mod.storage.upload(key, payload, { contentType: 'text/plain', upsert: false });
+            const file = await mod.storage.download(key);
+            const got = new Uint8Array(await file.arrayBuffer());
+            matched = got.byteLength === payload.byteLength && got.every((byte, index) => byte === payload[index]!);
+            await mod.storage.remove([key]);
+            roundtrip = matched ? 'ok' : 'content_mismatch';
+          } catch (error) {
+            // 只报错误名：provider 的原始 message 可能带内部 URL（storage.md 的告诫）。
+            roundtrip = `failed:${(error as { name?: string }).name ?? 'unknown'}`;
+          }
+        }
+      } catch (error) {
+        moduleInjected = false;
+        roundtrip = `import_failed:${(error as { name?: string }).name ?? 'unknown'}`;
+      }
+      return Response.json({
+        ok: true,
+        env_has_qoder_storage: envHasStorage,
+        module_injected: moduleInjected,
+        roundtrip,
+        uploaded_bytes: uploadedBytes,
+        content_matched: matched,
+        elapsed_ms: Date.now() - started,
+      });
+    }
+
+    // 切片 0c：网关是否放行 multipart/form-data、`request.formData()` 能否解析。
+    // 解析失败是有效读数（触发 §3.4 的 octet-stream 降级），不当 500。
+    if (path === '/probe/multipart' && request.method === 'POST') {
+      await requireDiagnostic(request, db, BackendError);
+      const contentType = request.headers.get('content-type') ?? '';
+      const isMultipart = contentType.toLowerCase().startsWith('multipart/form-data');
+      if (!isMultipart) {
+        return Response.json({ ok: true, content_type: 'non_multipart', parsed: false, fields: [] });
+      }
+      try {
+        const form = await request.formData();
+        const fields: Array<{ name: string; size: number; is_file: boolean }> = [];
+        for (const [name, value] of form.entries()) {
+          if (typeof value === 'string') fields.push({ name, size: new TextEncoder().encode(value).byteLength, is_file: false });
+          else fields.push({ name, size: value.size, is_file: true });
+        }
+        return Response.json({ ok: true, content_type: 'multipart', parsed: true, fields });
+      } catch (error) {
+        return Response.json({
+          ok: true,
+          content_type: 'multipart',
+          parsed: false,
+          fields: [],
+          parse_error: (error as { name?: string }).name ?? 'unknown',
+        });
+      }
     }
 
     if (path === '/probe/db' && request.method === 'GET') {
@@ -341,6 +435,13 @@ export function application(deps: Deps) {
       return resourceView(db, viewer, externalId, externalRunId, BackendError);
     }
 
+    if (path === '/views/materials' && request.method === 'GET') {
+      const externalId = url.searchParams.get('external_id');
+      if (!externalId) throw new BackendError('invalid_input', 400);
+      const viewer = await resolveViewer(request, db, BackendError);
+      return materialListView(db, viewer, externalId, BackendError);
+    }
+
     // M6: 审批信箱（F11）
     if (path === '/views/approvals' && request.method === 'GET') {
       const viewer = await resolveViewer(request, db, BackendError);
@@ -393,6 +494,18 @@ export function application(deps: Deps) {
     if (tokenRevokeMatch && request.method === 'DELETE') {
       const viewer = await resolveViewer(request, db, BackendError);
       return tokenRevoke(db, viewer, tokenRevokeMatch[1]!, BackendError);
+    }
+
+    // 模型服务配置：读只有脱敏元数据，写=校验跑通才保存（Key 只进 cloud_llm_config）。
+    if (path === '/views/llm-config' && request.method === 'GET') {
+      const viewer = await resolveViewer(request, db, BackendError);
+      return llmConfigView(db, viewer, BackendError);
+    }
+
+    if (path === '/llm-config' && request.method === 'POST') {
+      const viewer = await resolveViewer(request, db, BackendError);
+      const body = await request.json().catch(() => ({})) as Record<string, unknown>;
+      return llmConfigSave(db, viewer, body, BackendError);
     }
 
     // M6: 同步健康自检（F16.2）
@@ -538,6 +651,48 @@ export function application(deps: Deps) {
     if (restoreMatch && request.method === 'POST') {
       const viewer = await resolveViewer(request, db, BackendError);
       return projectRestoreView(db, viewer, decodeURIComponent(restoreMatch[1]!), BackendError);
+    }
+
+    // 论文材料：登记+回填 / 清单 / 删除（HIGH_LEVEL_DESIGN_PAPER_MATERIAL.md §3）。
+    const materialMatch = path.match(/^\/projects\/([^/]+)\/materials$/);
+    if (materialMatch && request.method === 'POST') {
+      const viewer = await resolveViewer(request, db, BackendError);
+      const body = await request.json().catch(() => {
+        throw new BackendError('invalid_input', 400);
+      });
+      return materialCreateView(db, viewer, decodeURIComponent(materialMatch[1]!), body as Record<string, unknown>, BackendError);
+    }
+    const materialDeleteMatch = path.match(/^\/materials\/([^/]+)$/);
+    if (materialDeleteMatch && request.method === 'DELETE') {
+      const viewer = await resolveViewer(request, db, BackendError);
+      return materialDeleteView(db, viewer, decodeURIComponent(materialDeleteMatch[1]!), BackendError);
+    }
+
+    // 云端文件管理四路由（HIGH_LEVEL_DESIGN_PAPER_MATERIAL.md §3.4，切片 2）。
+    // 存储底座按探针单例解析：上传/清单要下发 capability，下载按行内 backend 分派。
+    const fileUploadMatch = path.match(/^\/projects\/([^/]+)\/files$/);
+    if (fileUploadMatch && request.method === 'POST') {
+      const viewer = await resolveViewer(request, db, BackendError);
+      const store = await fileStore(db, BackendError);
+      return fileUploadView(db, viewer, store, decodeURIComponent(fileUploadMatch[1]!), request, BackendError);
+    }
+    if (path === '/views/files' && request.method === 'GET') {
+      const externalId = url.searchParams.get('external_id');
+      if (!externalId) throw new BackendError('invalid_input', 400);
+      const viewer = await resolveViewer(request, db, BackendError);
+      const store = await fileStore(db, BackendError);
+      return fileListView(db, viewer, store, externalId, BackendError);
+    }
+    // 下载/删除的 path 含斜杠（papers/a/b.pdf），整段捕获后由视图层 decode + 校验。
+    const fileMatch = path.match(/^\/files\/(.+)$/);
+    if (fileMatch && (request.method === 'GET' || request.method === 'DELETE')) {
+      const externalId = url.searchParams.get('external_id');
+      if (!externalId) throw new BackendError('invalid_input', 400);
+      const viewer = await resolveViewer(request, db, BackendError);
+      const store = await fileStore(db, BackendError);
+      return request.method === 'GET'
+        ? fileDownloadView(db, viewer, store, externalId, fileMatch[1]!, BackendError)
+        : fileDeleteView(db, viewer, store, externalId, fileMatch[1]!, BackendError);
     }
 
     const projectMatch = path.match(/^\/projects\/([^/]+)$/);

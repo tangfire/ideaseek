@@ -27,7 +27,14 @@ async (page) => {
         ] },
       ],
       experiments: [
-        { external_spec_id: experimentId, idea_id: ideaId, status: 'simulated', scale: null, metrics: { accuracy: 0.9997 } },
+        {
+          external_spec_id: experimentId, idea_id: ideaId, status: 'simulated', scale: null, metrics: { accuracy: 0.9997 },
+          execution: {
+            external_task_id: 'task-or-exp', status: 'succeeded', attempt: 2, max_attempts: 3,
+            started_at: '2026-11-29T00:00:00.000Z', ended_at: '2026-11-29T00:00:45.000Z', error_summary: null,
+          },
+          events: [{ ts: '2026-11-29T00:00:01.000Z', type: 'experiment_started', summary: '开始执行实验', level: 'info' }],
+        },
         { external_spec_id: 'experiment-orphan', idea_id: 'not-in-this-run', status: 'completed', scale: null },
         { external_spec_id: 'experiment-no-idea', idea_id: null, status: 'completed', scale: null },
       ],
@@ -71,6 +78,14 @@ async (page) => {
   check(requests === before, '查看来源意外发出了业务请求');
   check(await page.locator('.chain-arrow').count() === 0, '全局箭头仍暗示全部产出关联');
   check(await experimentCard.getByText('0.9997', { exact: false }).count() === 0, '模拟结果显示了指标');
+  // 执行详情：任务、尝试、耗时、归属事件与模拟边界
+  await experimentCard.getByText('执行详情', { exact: true }).click();
+  await experimentCard.getByText('task-or-exp', { exact: true }).waitFor();
+  check(await experimentCard.getByText('第 2 次', { exact: false }).count() === 1, '尝试次数缺失');
+  check(await experimentCard.getByText('上限 3', { exact: false }).count() === 1, '尝试上限缺失');
+  check(await experimentCard.getByText('45.0 秒', { exact: true }).count() === 1, '耗时缺失');
+  check(await experimentCard.getByText('开始执行实验', { exact: false }).count() === 1, '归属事件缺失');
+  check(await experimentCard.getByText('未运行真实代码', { exact: false }).count() === 1, '模拟边界声明缺失');
 
   const missing = record('idea', 'idea-missing');
   check(await missing.getByRole('button').count() === 0, '缺失或歧义来源生成了可点击的假入口');

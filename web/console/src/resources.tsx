@@ -1,6 +1,8 @@
 import { Fragment, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { requestJson } from './api';
+import { MaterialForm, MaterialList } from './materials';
+import { FileList, FileUpload } from './files';
 import { StageTaskList, TASK_LABEL } from './stage-details';
 import type { ResourcesView } from './types';
 
@@ -197,9 +199,16 @@ export function Resources({
     <section className="resources" aria-labelledby="resources-title" aria-busy={query.isFetching}>
       <h2 id="resources-title">材料与成果</h2>
       <p className="muted">当前运行：{externalRunId}。这里只展示此运行的已保存记录。</p>
-      <p className="banner">
-        论文上传、数据集接入及代码包/报告下载尚未接通。当前入口用于检查材料缺口与已保存产出，不会启动分析或实验。
-      </p>
+      <h3>登记论文材料</h3>
+      <p className="muted">正文或摘要二选一即可；登记后会自动回填当前阻断的分析任务。</p>
+      <MaterialForm projectId={projectId} runExternalId={externalRunId} onSupplied={() => void query.refetch()} />
+      <h3>已登记材料</h3>
+      <MaterialList projectId={projectId} />
+      <h3>上传文件</h3>
+      <p className="muted">PDF、TXT、CSV、JSON；存放于 papers/、datasets/ 或 reports/ 下。</p>
+      <FileUpload projectId={projectId} />
+      <h3>文件清单</h3>
+      <FileList projectId={projectId} writable />
       <button
         className="btn-secondary"
         disabled={query.isFetching}

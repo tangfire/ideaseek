@@ -54,6 +54,9 @@ async (page) => {
         tasks_truncated: false,
         artifacts_truncated: false,
       };
+    else if (path.endsWith('/views/materials')) body = { ok: true, materials: [], truncated: false };
+    else if (path.endsWith('/views/files'))
+      body = { ok: true, capability: { max_file_bytes: 7340032, storage_backend: 'qoder_storage' }, files: [], truncated: false };
     else if (path.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
     else if (path.endsWith('/views/costs'))
       body = {
@@ -64,6 +67,7 @@ async (page) => {
     else if (path.endsWith('/views/egress')) body = { ok: true, runs: [] };
     else if (path.endsWith('/views/health')) body = { ok: true, health: null };
     else if (path.endsWith('/views/tokens')) body = { ok: true, tokens: [] };
+    else if (path.endsWith('/views/llm-config')) body = { ok: true, configured: false, provider: null, base_url: null, model: null, validated_at: null };
     else if (path.endsWith('/views/access')) body = { ok: true, grants: [], shares: [] };
     else if (path.endsWith('/app/step') && req.method() === 'POST') {
       steps++;
