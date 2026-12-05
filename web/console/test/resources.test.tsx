@@ -31,7 +31,9 @@ describe('材料与成果清单', () => {
     const html = renderToStaticMarkup(<ResourceRecords data={data} />);
     expect(html).toContain('尚缺论文正文或摘要');
     expect(html).toContain('当前运行尚无已登记的文件交付物');
-    expect(html).toContain('查看输入与产出');
+    // 详情入口存在（表格行 + aria-expanded），但没有上传/下载控件。
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('详情');
     expect(html).not.toContain('已记录论文文本');
     expect(html).not.toContain('download=');
     expect(html).not.toContain('type="file"');

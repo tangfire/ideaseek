@@ -177,6 +177,19 @@ main {
   color: var(--muted);
 }
 
+/* 仅供读屏：视觉隐藏但保留在无障碍树里（表格列头等场景）。 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .panel {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -641,38 +654,37 @@ a:hover {
   container-type: inline-size;
 }
 
-.flow-hint {
-  font-size: 14px;
-  margin: 0 0 8px;
-}
-
+/* 纵向时间线（原仅 ≤600px 容器启用）：15 阶段在 1440px 视口也排不下一行（15×104px > 可用宽度），横向版永远需要滚动并配"可横向滚动"提示——
+   提示本身就是交互不成立的自白。提升为全局布局：任何宽度都不滚、
+   顺序从上到下、连线在左侧贯通。 */
 .flow {
   list-style: none;
   display: flex;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  padding: 4px 0 12px;
+  flex-direction: column;
+  overflow-x: visible;
+  padding: 4px;
   margin: 0;
-}
-
-.flow:focus-visible {
-  outline: 2px solid var(--active);
-  outline-offset: 4px;
 }
 
 .flow-node {
   position: relative;
   display: flex;
   align-items: flex-start;
-  flex: 0 0 104px;
+  flex: none;
+  padding-bottom: 16px;
+}
+
+.flow-node:last-child {
+  padding-bottom: 0;
 }
 
 .flow-link {
   position: absolute;
-  left: calc(50% + 12px);
-  top: 11px;
-  width: calc(100% - 24px);
-  height: 2px;
+  left: 11px;
+  top: 24px;
+  bottom: 0;
+  width: 2px;
+  height: auto;
   background: var(--line-bright);
 }
 
@@ -682,9 +694,10 @@ a:hover {
 
 .flow-col {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  width: 104px;
+  gap: 12px;
+  width: 100%;
 }
 
 .flow-step {
@@ -744,13 +757,14 @@ a:hover {
   font-size: 14px;
   color: var(--muted);
   background: var(--panel);
+  flex-shrink: 0;
 }
 
 .flow-label {
-  margin-top: 6px;
+  margin-top: 0;
   font-size: 13px;
   color: var(--muted);
-  text-align: center;
+  text-align: left;
   line-height: 1.5;
 }
 
@@ -786,50 +800,6 @@ a:hover {
 .flow-node[data-state='quota'] .flow-dot {
   border-color: var(--quota);
   color: var(--quota);
-}
-
-@container (max-width: 600px) {
-  .flow-hint {
-    display: none;
-  }
-
-  .flow {
-    flex-direction: column;
-    overflow-x: visible;
-    padding: 4px;
-  }
-
-  .flow-node {
-    flex: none;
-    padding-bottom: 16px;
-  }
-
-  .flow-node:last-child {
-    padding-bottom: 0;
-  }
-
-  .flow-link {
-    left: 11px;
-    top: 24px;
-    bottom: 0;
-    width: 2px;
-    height: auto;
-  }
-
-  .flow-col {
-    flex-direction: row;
-    gap: 12px;
-    width: 100%;
-  }
-
-  .flow-dot {
-    flex-shrink: 0;
-  }
-
-  .flow-label {
-    margin-top: 0;
-    text-align: left;
-  }
 }
 
 /* 产出按类型分列，关系由记录中的明确引用提供。 */

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { requestJson } from './api';
 import { StageTaskList, TASK_LABEL } from './stage-details';
@@ -60,47 +60,90 @@ export function ResourceRecords({ data }: { data: ResourcesView }) {
       {visible.length === 0 ? (
         <p className="muted">当前范围尚无已保存的记录。</p>
       ) : (
-        <ul className="resource-list">
-          {visible.map((item) => {
-            const paperInput = item.input.some(
-              (field) => field.label === '论文正文' || field.label === '论文摘要',
-            );
-            const title = item.output.find(
-              (field) => field.label === '标题' && typeof field.value === 'string',
-            );
-            return (
-              <li key={item.external_task_id} className="panel">
-                <strong>
-                  {title ? String(title.value) : (TASK_LABEL[item.kind] ?? item.kind)}
-                </strong>
-                <p className="muted">
-                  {item.kind === 'analyze_paper'
-                    ? paperInput
-                      ? '已记录论文文本'
-                      : '尚缺论文正文或摘要'
-                    : '阶段任务记录'}
-                  {item.simulated ? ' · 模拟演示，不提供真实实验结果' : ''}
-                  {item.status === 'input_unverified' ? ' · 输入来源待核验' : ''}
-                </p>
-                <button
-                  className="btn-secondary"
-                  aria-expanded={selected === item.external_task_id}
-                  aria-controls="resource-task-detail"
-                  onClick={() =>
-                    setSelected(selected === item.external_task_id ? null : item.external_task_id)
-                  }
-                >
-                  {selected === item.external_task_id ? '收起记录' : '查看输入与产出'}
-                </button>
-                {selected === item.external_task_id ? (
-                  <section id="resource-task-detail" aria-label="材料与产出详情">
-                    <StageTaskList tasks={[item]} />
-                  </section>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
+        // 表格行 + 内联展开：一屏扫完全部任务的状态，详情点开就地显示——
+        // 之前每条一张卡一个按钮，点开前看不出任何差别（按钮墙）。
+        <table className="resource-table">
+          <thead>
+            <tr>
+              <th scope="col">任务</th>
+              <th scope="col">状态</th>
+              <th scope="col">记录</th>
+              <th scope="col">
+                <span className="sr-only">详情</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((item) => {
+              const paperInput = item.input.some(
+                (field) => field.label === '论文正文' || field.label === '论文摘要',
+              );
+              const title = item.output.find(
+                (field) => field.label === '标题' && typeof field.value === 'string',
+              );
+              const expanded = selected === item.external_task_id;
+              // 模拟的诚实声明不能因为改成表格就丢：状态列给 chip，记录列给全句。
+              const note =
+                item.kind === 'analyze_paper'
+                  ? paperInput
+                    ? '已记录论文文本'
+                    : '尚缺论文正文或摘要'
+                  : item.simulated
+                    ? '模拟演示，不提供真实实验结果'
+                    : '阶段任务记录';
+              return (
+                <Fragment key={item.external_task_id}>
+                  <tr
+                    onClick={() => setSelected(expanded ? null : item.external_task_id)}
+                    style={{ cursor: 'pointer' }}
+                  >
+                    <td>
+                      <strong>{title ? String(title.value) : (TASK_LABEL[item.kind] ?? item.kind)}</strong>
+                    </td>
+                    <td>
+                      {item.status === 'input_unverified' ? (
+                        <span className="status-chip" data-state="blocked">
+                          输入来源待核验
+                        </span>
+                      ) : item.simulated ? (
+                        <span className="status-chip" data-state="idle">
+                          模拟演示
+                        </span>
+                      ) : (
+                        <span className="status-chip" data-state="ok">
+                          {item.status}
+                        </span>
+                      )}
+                    </td>
+                    <td className="muted">{note}</td>
+                    <td style={{ textAlign: 'right' }}>
+                      <button
+                        className="btn-secondary"
+                        aria-expanded={expanded}
+                        aria-controls="resource-task-detail"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setSelected(expanded ? null : item.external_task_id);
+                        }}
+                      >
+                        {expanded ? '收起' : '详情'}
+                      </button>
+                    </td>
+                  </tr>
+                  {expanded ? (
+                    <tr>
+                      <td colSpan={4} style={{ padding: '0 12px 12px' }}>
+                        <section id="resource-task-detail" aria-label="材料与产出详情">
+                          <StageTaskList tasks={[item]} />
+                        </section>
+                      </td>
+                    </tr>
+                  ) : null}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
       )}
       <h3>文件与交付物引用</h3>
       {data.artifacts.length === 0 ? (

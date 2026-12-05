@@ -370,8 +370,7 @@ function Pipeline({ stages, projectId, externalRunId, inspectable }: {
     <div className="flow-layout" style={{ margin: '16px 0' }}>
       <h3 style={{ fontSize: 15, margin: '0 0 12px' }}>研究链路</h3>
       {inspectable ? <p className="muted">选择阶段，查看任务、输入与产出。</p> : null}
-      <p className="flow-hint muted">按序从左向右查看，可横向滚动。</p>
-      <ol className="flow" aria-label="研究阶段" tabIndex={0}>
+      <ol className="flow" aria-label="研究阶段">
         {STAGES.map((stage, i) => {
           const row = byName.get(stage);
           const state = stateAt(stage);
