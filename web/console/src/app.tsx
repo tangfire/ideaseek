@@ -33,6 +33,7 @@ import {
 import { AuthGate, AuthPanel, GuestBanner, logout, useMe } from './auth';
 import { resolveTabParam, setParam, useUrlState } from './url-state';
 import { StageDetails } from './stage-details';
+import { DetailDrawer } from './detail-drawer';
 import { ExperimentEvidence } from './experiment-evidence';
 import { Resources } from './resources';
 import { FileTree } from './file-tree';
@@ -128,6 +129,15 @@ function flowMark(state: string): string {
           : state === 'quota'
             ? '◇'
             : '';
+}
+
+/**
+ * `?detail=<STAGE>` 深链校验（仿 resolveTabParam）：未知阶段/空值一律
+ * 回落 null，坏链接不把抽屉渲染成空壳。`?stage` 已被事件过滤器占用，
+ * 详情参数只能叫 detail。
+ */
+export function resolveStageParam(param: string | null): string | null {
+  return param !== null && (STAGES as readonly string[]).includes(param) ? param : null;
 }
 
 const STATUS_STATE: Record<string, 'ok' | 'active' | 'blocked' | 'fail' | 'quota' | 'idle'> = {
@@ -575,12 +585,26 @@ function formatDuration(ms: number): string {
 }
 
 /** 15 阶段的连通步进器：节点按状态着色，连线表示已通过的前序阶段。 */
-export function Pipeline({ stages, projectId, externalRunId, inspectable, completed = false, durationText = null }: {
+export function Pipeline({
+  stages,
+  projectId,
+  externalRunId,
+  inspectable,
+  completed = false,
+  durationText = null,
+  selected: selectedProp,
+  onSelect,
+}: {
   stages: ProjectView['stages']; projectId: string; externalRunId?: string; inspectable: boolean;
   /** 完成态折叠成一行摘要（P0：15 行纪念碑对已结束的 run 是历史不是状态）。 */
   completed?: boolean; durationText?: string | null;
+  /** 受控选中态：Project 从 `?detail=` 下发，组件保持无 Router 可单测。 */
+  selected?: string | null;
+  onSelect?: (stage: string | null) => void;
 }) {
-  const [selected, setSelected] = useState<string | null>(null);
+  const [innerSelected, setInnerSelected] = useState<string | null>(null);
+  const selected = selectedProp !== undefined ? selectedProp : innerSelected;
+  const setSelected = onSelect ?? setInnerSelected;
   // 分组开合：首次渲染按"全通过即折叠"初始化，之后用户手动开合胜出
   // （refetch 让组变全通过不自动折叠——不在用户看着时挪动内容）。
   const [manualOpen, setManualOpen] = useState<Record<string, boolean>>({});
@@ -599,14 +623,20 @@ export function Pipeline({ stages, projectId, externalRunId, inspectable, comple
     return !allOk || hasSelected;
   };
   const stageDetail = inspectable && selected && externalRunId ? (
-    <StageDetails
-      key={selected}
-      projectId={projectId}
-      externalRunId={externalRunId}
-      stage={selected}
-      title={PHASE_LABEL[selected]!}
-      progress={byName.get(selected)}
-    />
+    <DetailDrawer
+      open
+      title={`${PHASE_LABEL[selected] ?? selected}`}
+      onClose={() => setSelected(null)}
+    >
+      <StageDetails
+        key={selected}
+        projectId={projectId}
+        externalRunId={externalRunId}
+        stage={selected}
+        title={PHASE_LABEL[selected]!}
+        progress={byName.get(selected)}
+      />
+    </DetailDrawer>
   ) : null;
   const stageList = (
     <>
@@ -1744,6 +1774,8 @@ function Project({ id }: { id: string }) {
   // tab 是视图状态不是数据状态：进 URL（刷新/分享/后退都停在同一屏），
   // 与 wouter hash 路由配套的读写见 url-state.ts。
   const { params: urlParams, update: updateUrl, navigate } = useUrlState();
+  // 详情抽屉是视图状态：进 URL（刷新/分享/后退都回到同一详情）。
+  const detailStage = resolveStageParam(urlParams.get('detail'));
   const refetch = query.refetch;
 
   useEffect(() => {
@@ -1899,6 +1931,8 @@ function Project({ id }: { id: string }) {
               externalRunId={latest?.external_run_id}
               inspectable={!l2 && latest !== undefined}
               completed={latest?.phase_tag === 'COMPLETED'}
+              selected={detailStage}
+              onSelect={(stage) => updateUrl((prev) => setParam(prev, 'detail', stage))}
               durationText={
                 latest?.started_at && latest?.finished_at
                   ? formatDuration(

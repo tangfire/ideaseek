@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   BlockReasonCard,
   Chips,
@@ -10,6 +11,7 @@ import {
   RunControlBar,
   deriveNextAction,
   groupStateOf,
+  resolveStageParam,
 } from '../src/app';
 import { StepPump } from '../src/panels';
 import { StageTaskList } from '../src/stage-details';
@@ -405,5 +407,47 @@ describe('四阶段分组（P1：完成的历史折叠成一行）', () => {
     expect(groupStateOf(['quota', 'active'])).toBe('quota');
     expect(groupStateOf(['active', 'ok'])).toBe('active');
     expect(groupStateOf([])).toBe('idle');
+  });
+});
+
+describe('阶段详情抽屉（P1）', () => {
+  it('未选中阶段时不渲染任何 dialog', () => {
+    const html = renderToStaticMarkup(
+      <Pipeline stages={[]} projectId="p1" inspectable externalRunId="run-1" />,
+    );
+    expect(html).not.toContain('role="dialog"');
+  });
+
+  it('受控 selected 打开抽屉：dialog、aria-modal、标题与 StageDetails 内容', () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['stage', 'p1', 'run-1', 'PAPER_ANALYSIS'], {
+      ok: true, external_run_id: 'run-1', stage: 'PAPER_ANALYSIS', tasks: [], truncated: false,
+    });
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <Pipeline
+          stages={[]}
+          projectId="p1"
+          inspectable
+          externalRunId="run-1"
+          selected="PAPER_ANALYSIS"
+          onSelect={() => undefined}
+        />
+      </QueryClientProvider>,
+    );
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('aria-label="论文分析"');
+    expect(html).toContain('关闭详情');
+    expect(html).toContain('阶段详情');   // StageDetails 内容进了抽屉
+    expect(html).toContain('尚未上报此阶段状态。');
+  });
+
+  it('resolveStageParam 校验深链：未知阶段与空值回落 null', () => {
+    expect(resolveStageParam('COMPLETED')).toBe('COMPLETED');
+    expect(resolveStageParam('PAPER_ANALYSIS')).toBe('PAPER_ANALYSIS');
+    expect(resolveStageParam('FOO')).toBeNull();
+    expect(resolveStageParam('')).toBeNull();
+    expect(resolveStageParam(null)).toBeNull();
   });
 });

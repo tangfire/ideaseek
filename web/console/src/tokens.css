@@ -1235,8 +1235,63 @@ a:hover {
   }
 }
 
+/* P1 详情抽屉：右侧滑入盖在正文上，不把时间线往下推。z-index 必须高于
+   .run-bar 的 8（吸顶控制条），遮罩与面板分层避免互相压住。 */
+.drawer-overlay {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, #000 40%, transparent);
+  z-index: 100;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.drawer {
+  width: min(560px, 92vw);
+  height: 100%;
+  background: var(--bg);
+  border-left: 1px solid var(--line);
+  box-shadow: -12px 0 32px rgb(0 0 0 / 35%);
+  padding: 20px;
+  overflow-y: auto;
+  z-index: 101;
+}
+
+.drawer-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.drawer-header h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.drawer-close {
+  border: 1px solid var(--control-line);
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.drawer-close:focus-visible {
+  outline: 2px solid var(--active);
+  outline-offset: 2px;
+}
+
 @media (max-width: 900px) {
   .chain {
     grid-template-columns: 1fr;
+  }
+
+  /* 窄屏没有"右侧"可言：整幅滑入层。 */
+  .drawer {
+    width: 100vw;
+    border-left: none;
   }
 }
