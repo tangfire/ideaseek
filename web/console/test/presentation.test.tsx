@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { Chips, ExperimentResults, OutputChain, PaperCardList } from '../src/app';
+import {
+  BlockReasonCard,
+  Chips,
+  ExperimentResults,
+  OutputChain,
+  PaperCardList,
+  Pipeline,
+  RunControlBar,
+  deriveNextAction,
+} from '../src/app';
 import { StepPump } from '../src/panels';
 import { StageTaskList } from '../src/stage-details';
 import type { ProjectView, RunSummary, StageTask } from '../src/types';
@@ -194,5 +203,141 @@ describe('产出来源关联', () => {
     expect(html).toContain('材料或分析状态待核验');
     expect(html).toContain('未记录关联想法编号');
     expect(html).toContain('当前运行未找到关联想法');
+  });
+});
+
+
+describe('常驻控制条（P0：状态与主操作同处一页签下）', () => {
+  const stages = [
+    { stage: 'INIT', state: 'passed', stage_known: true, gate_note: null, blocker_code: null },
+    { stage: 'INPUT_READY', state: 'passed', stage_known: true, gate_note: null, blocker_code: null },
+    { stage: 'CALIBRATING', state: 'pending', stage_known: true, gate_note: null, blocker_code: null },
+  ];
+  const view = { stages } as unknown as ProjectView;
+  const run = (over: Partial<RunSummary> = {}): RunSummary => ({
+    external_run_id: 'run-bar', phase_tag: 'CALIBRATING', stage_known: true,
+    started_at: null, finished_at: null, status: 'running', ...over,
+  });
+
+  it('可写运行：主推进控件、阶段进度、连接状态同条渲染', () => {
+    const html = renderToStaticMarkup(
+      <RunControlBar view={view} latest={run()} canWrite transport="websocket" projectId="p1" onProgress={() => undefined} />,
+    );
+    expect(html).toContain('继续运行');            // running 态的主推进按钮
+    expect(html).toContain('阶段 2/3 已通过');
+    expect(html).toContain('自动接收更新');        // 连接状态从 meta 移入控制条
+    expect(html).toContain('run-bar');            // sticky 条结构
+    expect(html).toContain('推进方式说明');        // 说明收进折叠区
+  });
+
+  it('只读访问给逐字说明且不给推进按钮', () => {
+    const html = renderToStaticMarkup(
+      <RunControlBar view={view} latest={run()} canWrite={false} transport="polling" projectId="p1" onProgress={() => undefined} />,
+    );
+    expect(html).toContain('当前为只读访问，运行操作由项目所有者执行。');
+    expect(html).not.toContain('开始运行');
+    expect(html).not.toContain('继续运行');
+    expect(html).toContain('每 15 秒检查更新');
+  });
+
+  it('尚无运行时给说明而不是空条', () => {
+    const html = renderToStaticMarkup(
+      <RunControlBar view={view} latest={undefined} canWrite transport="connecting" projectId="p1" onProgress={() => undefined} />,
+    );
+    expect(html).toContain('云端还没有这个项目的运行');
+    expect(html).not.toContain('开始运行');
+  });
+
+  it('阻断一句话进控制条（带完整 title）', () => {
+    const html = renderToStaticMarkup(
+      <RunControlBar
+        view={view}
+        latest={run({ status: 'BLOCKED', block_reason: '论文材料缺失，需要补充正文或摘要后才能继续分析' })}
+        canWrite
+        transport="websocket"
+        projectId="p1"
+        onProgress={() => undefined}
+      />,
+    );
+    expect(html).toContain('论文材料缺失');
+    expect(html).toContain('title="论文材料缺失，需要补充正文或摘要后才能继续分析"');
+  });
+});
+
+describe('完成态链路折叠（P0：历史不是状态）', () => {
+  const stages = [
+    { stage: 'INIT', state: 'passed', stage_known: true, gate_note: null, blocker_code: null },
+    { stage: 'INPUT_READY', state: 'passed', stage_known: true, gate_note: null, blocker_code: null },
+    { stage: 'CALIBRATING', state: 'pending', stage_known: true, gate_note: null, blocker_code: null },
+  ];
+
+  it('完成态折叠为一行摘要，明细仍在 DOM（默认收起）', () => {
+    const html = renderToStaticMarkup(
+      <Pipeline stages={stages} projectId="p1" inspectable={false} completed durationText="1 min 30 s" />,
+    );
+    expect(html).toContain('研究流程已完成');
+    expect(html).toContain('2/3 阶段已通过');
+    expect(html).toContain('耗时 1 min 30 s');
+    expect(html).toContain('查看阶段明细');
+    // 15 节点与图例仍在 DOM，只是藏在 details 里（不删数据，只换默认姿态）
+    expect(html).toContain('阶段标记：');
+    expect((html.match(/flow-node/g) ?? []).length).toBe(15);
+  });
+
+  it('进行中保持完整列表，不给折叠入口', () => {
+    const html = renderToStaticMarkup(
+      <Pipeline stages={stages} projectId="p1" inspectable={false} />,
+    );
+    expect(html).not.toContain('查看阶段明细');
+    expect((html.match(/flow-node/g) ?? []).length).toBe(15);
+    expect(html).toContain('阶段标记：');
+  });
+});
+
+describe('阻断卡 next 直达（P0：建议要能点）', () => {
+  const base = (over: Partial<RunSummary>): RunSummary => ({
+    external_run_id: 'run-block', phase_tag: 'PROTOCOL_REVIEW', stage_known: true,
+    started_at: null, finished_at: null, status: 'BLOCKED', ...over,
+  });
+
+  it('协议评审给「去审批」直达按钮，next 文案保持原样', () => {
+    const html = renderToStaticMarkup(
+      <BlockReasonCard run={base({ status: 'PROTOCOL_REVIEW', block_reason: '等待协议确认' })} projectId="p1" />,
+    );
+    expect(html).toContain('在审批信箱中确认协议');   // 建议文案不变（浏览器验收按整句等待）
+    expect(html).toContain('去审批');
+    // 按钮点击目标由 onNavigatePath 承担；映射本身（kind→页签/小节）是纯函数，直接断言。
+    expect(deriveNextAction('PROTOCOL_REVIEW')).toEqual({ label: '去审批', tab: '审计', section: 'approvals' });
+  });
+
+  it('已有内联表单时不给第二个按钮（补材料/配模型）', () => {
+    const supply = renderToStaticMarkup(
+      <BlockReasonCard
+        run={base({ status: 'USER_INPUT_REQUIRED', block_reason: '缺论文正文', block_detail: { kind: 'USER_INPUT_REQUIRED', message: '缺论文正文', can_supply: true } })}
+        projectId="p1"
+      />,
+    );
+    expect(supply).toContain('补充论文');            // 内联按钮在
+    expect(supply).not.toContain('去补充材料');       // 不重复给入口
+
+    const auth = renderToStaticMarkup(
+      <BlockReasonCard
+        run={base({ status: 'AUTH_REQUIRED', block_reason: '缺凭据', block_detail: { kind: 'AUTH_REQUIRED', message: '缺凭据', can_configure: true } })}
+        projectId="p1"
+      />,
+    );
+    expect(auth).toContain('配置模型服务凭据后继续运行');
+    expect(auth).not.toContain('配置模型 →');       // 内联配置即动作
+  });
+
+  it('额度耗尽给「查看成本」直达', () => {
+    const html = renderToStaticMarkup(
+      <BlockReasonCard
+        run={base({ status: 'QUOTA_EXHAUSTED', block_reason: '额度用尽', block_detail: { kind: 'QUOTA_EXHAUSTED', message: '额度用尽' } })}
+        projectId="p1"
+      />,
+    );
+    expect(html).toContain('查看成本');
+    expect(deriveNextAction('QUOTA_EXHAUSTED')).toEqual({ label: '查看成本', tab: '审计', section: 'cost' });
   });
 });

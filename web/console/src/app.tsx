@@ -26,6 +26,7 @@ import {
   AuditLedger,
   CreateProjectPanel,
   ProvisioningList,
+  PUMP_NOTES,
   SettingsPanel,
   StepPump,
 } from './panels';
@@ -318,16 +319,19 @@ export function Chips({ run }: { run: RunSummary }) {
  * 与科学失败（FAILED/FAILED_RECOVERABLE）视觉分离（F2.4）：阻塞是"还在等"，
  * 失败是"已经停了"。两者的用户动作完全不同。
  */
-function BlockReasonCard({
+export function BlockReasonCard({
   run,
   projectId,
   onSupplied,
   onConfigured,
+  onNavigatePath,
 }: {
   run: RunSummary;
   projectId: string;
   onSupplied?: () => void | Promise<void>;
   onConfigured?: () => void | Promise<void>;
+  /** wouter navigate 由调用方注入：组件保持纯展示，可在无 Router 的单测里渲染。 */
+  onNavigatePath?: (to: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
@@ -338,6 +342,14 @@ function BlockReasonCard({
   const isQuota = kind === 'QUOTA_EXHAUSTED';
   // 从 block_reason 推导 next 建议（如果 detail 没有提供）。
   const next = detail?.next ?? deriveNextFromReason(kind, run.block_reason);
+  const action = deriveNextAction(kind);
+  // 内联表单就是动作本身时不再给第二个按钮，避免两个入口指同一件事。
+  const showAction =
+    action !== null &&
+    !(
+      (kind === 'USER_INPUT_REQUIRED' && detail?.can_supply === true) ||
+      (kind === 'AUTH_REQUIRED' && detail?.can_configure === true)
+    );
   return (
     <div className="panel" style={{ borderLeftColor: isQuota ? 'var(--quota)' : 'var(--blocked)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
@@ -352,6 +364,19 @@ function BlockReasonCard({
         <p className="muted" style={{ margin: 0, fontSize: 15 }}>
           下一步：<code className="mono">{next}</code>
         </p>
+      ) : null}
+      {showAction && action ? (
+        <button
+          className="btn-secondary"
+          style={{ marginTop: 8 }}
+          onClick={() =>
+            onNavigatePath?.(
+              `/p/${projectId}?tab=${action.tab}${action.section ? `&section=${action.section}` : ''}`,
+            )
+          }
+        >
+          {action.label} →
+        </button>
       ) : null}
       {detail?.can_supply ? (
         <>
@@ -391,6 +416,30 @@ function deriveNextFromReason(kind: string, blockReason: string | null | undefin
       return '在审批信箱中确认协议';
     default:
       return blockReason ? '查看运行事件了解详情' : null;
+  }
+}
+
+/**
+ * next 建议 → 页签直达动作（P0：建议不能只是文字——"去审批"要能点到
+ * 审批所在的那一节，而不是让用户自己猜它藏在哪个页签）。已有内联表单
+ * 的场景（补材料/配模型）不重复给按钮，内联按钮就是动作本身。
+ */
+export function deriveNextAction(
+  kind: string,
+): { label: string; tab: string; section?: string } | null {
+  switch (kind) {
+    case 'PROTOCOL_REVIEW':
+      return { label: '去审批', tab: '审计', section: 'approvals' };
+    case 'QUOTA_EXHAUSTED':
+      return { label: '查看成本', tab: '审计', section: 'cost' };
+    case 'NETWORK_BLOCKED':
+      return { label: '查看事件', tab: '运行' };
+    case 'USER_INPUT_REQUIRED':
+      return { label: '去补充材料', tab: '材料与成果' };
+    case 'AUTH_REQUIRED':
+      return { label: '配置模型', tab: '设置' };
+    default:
+      return null;
   }
 }
 
@@ -468,8 +517,10 @@ function formatDuration(ms: number): string {
 }
 
 /** 15 阶段的连通步进器：节点按状态着色，连线表示已通过的前序阶段。 */
-function Pipeline({ stages, projectId, externalRunId, inspectable }: {
+export function Pipeline({ stages, projectId, externalRunId, inspectable, completed = false, durationText = null }: {
   stages: ProjectView['stages']; projectId: string; externalRunId?: string; inspectable: boolean;
+  /** 完成态折叠成一行摘要（P0：15 行纪念碑对已结束的 run 是历史不是状态）。 */
+  completed?: boolean; durationText?: string | null;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const byName = new Map(stages.map((s) => [s.stage, s]));
@@ -477,10 +528,19 @@ function Pipeline({ stages, projectId, externalRunId, inspectable }: {
     const row = byName.get(stage);
     return row ? stateOf(row.state) : 'idle';
   };
-  return (
-    <div className="flow-layout" style={{ margin: '16px 0' }}>
-      <h3 style={{ fontSize: 15, margin: '0 0 12px' }}>研究链路</h3>
-      {inspectable ? <p className="muted">选择阶段，查看任务、输入与产出。</p> : null}
+  const passed = stages.filter((s) => stateOf(s.state) === 'ok').length;
+  const stageDetail = inspectable && selected && externalRunId ? (
+    <StageDetails
+      key={selected}
+      projectId={projectId}
+      externalRunId={externalRunId}
+      stage={selected}
+      title={PHASE_LABEL[selected]!}
+      progress={byName.get(selected)}
+    />
+  ) : null;
+  const stageList = (
+    <>
       <ol className="flow" aria-label="研究阶段">
         {STAGES.map((stage, i) => {
           const row = byName.get(stage);
@@ -526,16 +586,6 @@ function Pipeline({ stages, projectId, externalRunId, inspectable }: {
         })}
       </ol>
       <p className="muted">阶段标记：✓ 已通过 · ● 进行中 · ! 等待处理 · ✕ 失败 · ◇ 额度耗尽；空心为未开始或未上报。</p>
-      {inspectable && selected && externalRunId ? (
-        <StageDetails
-          key={selected}
-          projectId={projectId}
-          externalRunId={externalRunId}
-          stage={selected}
-          title={PHASE_LABEL[selected]!}
-          progress={byName.get(selected)}
-        />
-      ) : null}
       {/* F3.3: 门槛达成说明——每个阶段的进入条件与当前证据 */}
       {stages.some((s) => s.gate_note || s.blocker_code) ? (
         <details style={{ marginTop: 8 }}>
@@ -565,6 +615,36 @@ function Pipeline({ stages, projectId, externalRunId, inspectable }: {
           “未上报”表示尚未收到阶段记录，不能据此判断已经完成或尚未开始。
         </p>
       ) : null}
+    </>
+  );
+  if (completed) {
+    return (
+      <div className="flow-layout" style={{ margin: '16px 0' }}>
+        <h3 style={{ fontSize: 15, margin: '0 0 12px' }}>研究链路</h3>
+        <p style={{ margin: '0 0 8px' }}>
+          ✓ 研究流程已完成
+          {stages.length > 0 ? ` · ${passed}/${stages.length} 阶段已通过` : ''}
+          {durationText ? ` · 耗时 ${durationText}` : ''}
+        </p>
+        <details>
+          <summary className="muted" style={{ cursor: 'pointer', fontSize: 15 }}>
+            查看阶段明细
+          </summary>
+          <div style={{ marginTop: 8 }}>
+            {inspectable ? <p className="muted">选择阶段，查看任务、输入与产出。</p> : null}
+            {stageList}
+          </div>
+        </details>
+        {stageDetail}
+      </div>
+    );
+  }
+  return (
+    <div className="flow-layout" style={{ margin: '16px 0' }}>
+      <h3 style={{ fontSize: 15, margin: '0 0 12px' }}>研究链路</h3>
+      {inspectable ? <p className="muted">选择阶段，查看任务、输入与产出。</p> : null}
+      {stageList}
+      {stageDetail}
     </div>
   );
 }
@@ -1476,6 +1556,87 @@ function ConsoleHome() {
   );
 }
 
+/**
+ * 项目页常驻控制条（P0 交互整改）：把"运行状态在哪、我现在能干嘛"钉在
+ * 页签下方同一处——状态徽标、阶段进度、阻断一句话、连接状态在左，主推进
+ * 控件在右，切到任何页签都不消失（此前主按钮夹在页签与内容之间、状态却
+ * 只在概览 chips 里，两者分离）。推进方式说明收进折叠区，文案与面板态
+ * 共用 PUMP_NOTES，不复制。
+ */
+export function RunControlBar({
+  view,
+  latest,
+  canWrite,
+  transport,
+  projectId,
+  onProgress,
+}: {
+  view: ProjectView;
+  latest: RunSummary | undefined;
+  canWrite: boolean;
+  transport: Transport;
+  projectId: string;
+  onProgress: () => void;
+}) {
+  const stages = view.stages ?? [];
+  const passed = stages.filter((stage) => stateOf(stage.state) === 'ok').length;
+  const blockText = latest?.block_detail?.message ?? latest?.block_reason ?? null;
+  const showNotes = canWrite && Boolean(latest) && latest?.phase_tag !== 'COMPLETED';
+  return (
+    <div className="run-bar">
+      <div className="run-bar-row">
+        <div className="run-bar-status">
+          {latest ? (
+            <Chips run={latest} />
+          ) : (
+            <span className="muted">云端还没有这个项目的运行</span>
+          )}
+          {latest && stages.length > 0 ? (
+            <span className="muted" style={{ fontSize: 14 }}>
+              阶段 {passed}/{stages.length} 已通过 · {PHASE_LABEL[latest.phase_tag] ?? latest.phase_tag}
+            </span>
+          ) : null}
+          {blockText ? (
+            <span className="status-chip" data-state="blocked" title={blockText}>
+              ⚠ {blockText.length > 30 ? `${blockText.slice(0, 30)}…` : blockText}
+            </span>
+          ) : null}
+          <span className="status-chip" data-state="idle">
+            {transport === 'websocket'
+              ? '自动接收更新'
+              : transport === 'polling'
+                ? '每 15 秒检查更新'
+                : '连接中'}
+          </span>
+        </div>
+        <div className="run-bar-actions">
+          {canWrite && latest ? (
+            <StepPump
+              variant="bar"
+              key={`${projectId}:${latest.external_run_id}`}
+              projectId={projectId}
+              externalRunId={latest.external_run_id}
+              notStarted={latest.status === 'created' && latest.phase_tag === 'INIT'}
+              completed={latest.phase_tag === 'COMPLETED'}
+              onProgress={onProgress}
+            />
+          ) : latest ? (
+            // 只读文案保持逐字不变：浏览器验收按整句精确匹配。
+            <span className="muted">当前为只读访问，运行操作由项目所有者执行。</span>
+          ) : null}
+        </div>
+      </div>
+      {showNotes ? (
+        <details className="run-bar-notes">
+          <summary>推进方式说明</summary>
+          <p>{PUMP_NOTES[0]}</p>
+          <p>{PUMP_NOTES[1]}</p>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 function Project({ id }: { id: string }) {
   const tabsId = useId();
   const query = useQuery({
@@ -1489,7 +1650,7 @@ function Project({ id }: { id: string }) {
   const [revoked, setRevoked] = useState<string | null>(null);
   // tab 是视图状态不是数据状态：进 URL（刷新/分享/后退都停在同一屏），
   // 与 wouter hash 路由配套的读写见 url-state.ts。
-  const { params: urlParams, update: updateUrl } = useUrlState();
+  const { params: urlParams, update: updateUrl, navigate } = useUrlState();
   const refetch = query.refetch;
 
   useEffect(() => {
@@ -1579,15 +1740,8 @@ function Project({ id }: { id: string }) {
         · 确认方式：
         {l2
           ? '公开摘要不展示'
-          : (AUTONOMY_LABEL[view.project.autonomy ?? ''] ?? view.project.autonomy ?? '未记录')}{' '}
-        ·{' '}
-        <span className="status-chip" data-state={'idle'}>
-          {transport === 'websocket'
-            ? '自动接收更新'
-            : transport === 'polling'
-              ? '每 15 秒检查更新'
-              : '连接中'}
-        </span>
+          : (AUTONOMY_LABEL[view.project.autonomy ?? ''] ?? view.project.autonomy ?? '未记录')}
+        {/* 连接状态属于运行操作面，移到下方常驻控制条——meta 只留项目事实。 */}
       </p>
       <ProjectTabs
         tabs={tabs}
@@ -1595,19 +1749,14 @@ function Project({ id }: { id: string }) {
         onSelect={(name) => updateUrl((prev) => setParam(prev, 'tab', name))}
         idPrefix={tabsId}
       />
-      {latest && canWrite ? (
-        <StepPump
-          key={`${id}:${latest.external_run_id}`}
-          projectId={id}
-          externalRunId={latest.external_run_id}
-          notStarted={latest.status === 'created' && latest.phase_tag === 'INIT'}
-          completed={latest.phase_tag === 'COMPLETED'}
-          onProgress={() => void refetch()}
-        />
-      ) : null}
-      {latest && !canWrite ? (
-        <p className="muted">当前为只读访问，运行操作由项目所有者执行。</p>
-      ) : null}
+      <RunControlBar
+        view={view}
+        latest={latest}
+        canWrite={canWrite}
+        transport={transport}
+        projectId={id}
+        onProgress={() => void refetch()}
+      />
       <section
         role="tabpanel"
         id={`${tabsId}-panel-${active}`}
@@ -1623,10 +1772,10 @@ function Project({ id }: { id: string }) {
             ) : null}
             {latest ? (
               <>
-                <Chips run={latest} />
                 <BlockReasonCard
                   run={latest}
                   projectId={id}
+                  onNavigatePath={navigate}
                   onSupplied={async () => {
                     // 登记成功即推进一步，把阻断解除落到运行面上；失败不覆盖登记结果，
                     // 用户仍可用上方「继续运行」重试。
@@ -1656,6 +1805,14 @@ function Project({ id }: { id: string }) {
               projectId={id}
               externalRunId={latest?.external_run_id}
               inspectable={!l2 && latest !== undefined}
+              completed={latest?.phase_tag === 'COMPLETED'}
+              durationText={
+                latest?.started_at && latest?.finished_at
+                  ? formatDuration(
+                      new Date(latest.finished_at).getTime() - new Date(latest.started_at).getTime(),
+                    )
+                  : null
+              }
             />
             {view.unsynced && view.unsynced.pending_batches > 0 ? (
               <p className="status-chip" data-state="blocked">

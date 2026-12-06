@@ -220,6 +220,49 @@ main {
   align-items: flex-start;
 }
 
+/* 项目页常驻控制条（P0）：状态与主操作钉在页签下方，滚动/切页签都不丢。 */
+.run-bar {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+  margin-bottom: 8px;
+}
+
+.run-bar-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.run-bar-status,
+.run-bar-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.run-bar-notes {
+  font-size: 13px;
+  margin-top: 6px;
+}
+
+.run-bar-notes summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.run-bar-notes p {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
 .project-main {
   flex: 1;
   min-width: 0;

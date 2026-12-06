@@ -781,19 +781,31 @@ interface StepResult {
 /**
  * 浏览器泵：每 2s 调用 POST /app/step，驱动云原生引擎推进阶段。
  * 每步结果通过 onProgress 通知父级刷新投影，链路视图不用等 60s 轮询。
+ *
+ * variant='bar' 时只吐控件行（按钮+状态+消息），由项目页的常驻控制条
+ * 包装；两条推进方式说明文案由 PUMP_NOTES 单一供给，面板态与控制条态
+ * 共用同一份，避免两处措辞漂移。
  */
+export const PUMP_NOTES = [
+  '请保持此项目页面打开。切换页签会继续；离开项目、刷新或关闭页面后停止推进，返回后需手动继续。',
+  '暂停会停止后续步骤；已发出的步骤仍可能在云端完成，并保留结果。',
+];
+
 export function StepPump({
   projectId,
   externalRunId,
   notStarted,
   completed,
   onProgress,
+  variant = 'panel',
 }: {
   projectId: string;
   externalRunId: string;
   notStarted: boolean;
   completed?: boolean;
   onProgress?: () => void;
+  /** 'bar' = 只吐控件行（项目页常驻控制条用）；'panel' = 完整面板（默认）。 */
+  variant?: 'panel' | 'bar';
 }) {
   const [running, setRunning] = useState(false);
   const [hasStarted, setHasStarted] = useState(false);
@@ -846,6 +858,10 @@ export function StepPump({
   }, [running, done, projectId, externalRunId]);
 
   if (done) {
+    if (variant === 'bar') {
+      // 控制条自己有状态徽标，这里只给一句收尾，不再占面板。
+      return <span className="muted">研究流程已完成</span>;
+    }
     return (
       <div
         className="panel"
@@ -864,44 +880,48 @@ export function StepPump({
   }
 
   const blocked = lastResult?.action === 'blocked';
+  const controls = (
+    <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+      <button
+        className="btn-primary"
+        disabled={!running && pending}
+        onClick={() => {
+          if (!running) {
+            setHasStarted(true);
+            setError(null);
+          }
+          setRunning(!running);
+        }}
+      >
+        {running ? '暂停' : pending ? '等待当前步骤完成' : notStarted && !hasStarted ? '开始运行' : '继续运行'}
+      </button>
+      <span className="status-chip" data-state={error ? 'fail' : blocked || pending ? 'blocked' : running ? 'active' : 'idle'} role="status">
+        {running ? '本页正在推进' : pending ? '正在暂停，等待当前步骤返回' : blocked ? '请处理提示后继续' : error ? '请求失败，推进已停止' : hasStarted ? '已暂停推进' : notStarted ? '尚未开始' : '等待继续'}
+      </span>
+      {error ? (
+        <span className="status-chip" data-state="fail" role="alert">
+          {error}
+        </span>
+      ) : blocked ? (
+        <span className="muted">
+          {lastResult?.message}
+        </span>
+      ) : lastResult ? (
+        <span className="muted" style={{ fontSize: 14 }}>
+          {lastResult.message}
+        </span>
+      ) : null}
+    </div>
+  );
+  if (variant === 'bar') return controls;
   return (
     <div className="panel" style={{ marginTop: 12 }}>
-      <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-        <button
-          className="btn-primary"
-          disabled={!running && pending}
-          onClick={() => {
-            if (!running) {
-              setHasStarted(true);
-              setError(null);
-            }
-            setRunning(!running);
-          }}
-        >
-          {running ? '暂停' : pending ? '等待当前步骤完成' : notStarted && !hasStarted ? '开始运行' : '继续运行'}
-        </button>
-        <span className="status-chip" data-state={error ? 'fail' : blocked || pending ? 'blocked' : running ? 'active' : 'idle'} role="status">
-          {running ? '本页正在推进' : pending ? '正在暂停，等待当前步骤返回' : blocked ? '请处理提示后继续' : error ? '请求失败，推进已停止' : hasStarted ? '已暂停推进' : notStarted ? '尚未开始' : '等待继续'}
-        </span>
-        {error ? (
-          <span className="status-chip" data-state="fail" role="alert">
-            {error}
-          </span>
-        ) : blocked ? (
-          <span className="muted">
-            {lastResult?.message}
-          </span>
-        ) : lastResult ? (
-          <span className="muted" style={{ fontSize: 14 }}>
-            {lastResult.message}
-          </span>
-        ) : null}
-      </div>
+      {controls}
       <p className="muted" style={{ fontSize: 14, margin: '8px 0 0' }}>
-        请保持此项目页面打开。切换页签会继续；离开项目、刷新或关闭页面后停止推进，返回后需手动继续。
+        {PUMP_NOTES[0]}
       </p>
       <p className="muted" style={{ fontSize: 14, margin: '4px 0 0' }}>
-        暂停会停止后续步骤；已发出的步骤仍可能在云端完成，并保留结果。
+        {PUMP_NOTES[1]}
       </p>
     </div>
   );

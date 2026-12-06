@@ -11,6 +11,8 @@ import { useLocation, useSearch } from 'wouter';
 export function useUrlState(): {
   params: URLSearchParams;
   update: (mutate: (prev: URLSearchParams) => URLSearchParams, opts?: { replace?: boolean }) => void;
+  /** wouter navigate：目标为 `/p/<id>?tab=…&section=…`，同时改写 hash 与真实 search。 */
+  navigate: (to: string) => void;
 } {
   const [location, navigate] = useLocation();
   const search = useSearch();
@@ -22,7 +24,7 @@ export function useUrlState(): {
     const next = mutate(new URLSearchParams(params));
     navigate(`${location}?${next.toString()}`, { replace: opts.replace === true });
   };
-  return { params, update };
+  return { params, update, navigate };
 }
 
 /**
