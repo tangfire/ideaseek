@@ -11,7 +11,7 @@ const PREFIXES = [
 ];
 
 /** capability 由 `/views/files` 下发，前端不写死限额（§3.5）。 */
-interface FilesView {
+export interface FilesView {
   ok: true;
   capability: { max_file_bytes: number; storage_backend: string };
   files: Array<{

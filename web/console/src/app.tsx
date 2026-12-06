@@ -34,6 +34,7 @@ import { resolveTabParam, setParam, useUrlState } from './url-state';
 import { StageDetails } from './stage-details';
 import { ExperimentEvidence } from './experiment-evidence';
 import { Resources } from './resources';
+import { FileTree } from './file-tree';
 import { MaterialForm } from './materials';
 import { LlmConfigForm, LlmConfigSection } from './llm-config';
 import { ExpandableText } from './expandable-text';
@@ -1543,7 +1544,10 @@ function Project({ id }: { id: string }) {
   );
   const active = resolveTabParam(urlParams.get('tab'), tabs);
   return (
-    <>
+    <div className="project-layout">
+      {/* L2 公开摘要隐藏材料面，文件树同样不暴露文件名。 */}
+      {!l2 ? <FileTree projectId={id} /> : null}
+      <div className="project-main">
       <p>
         <a href="#/console">← 项目列表</a>
       </p>
@@ -1705,7 +1709,8 @@ function Project({ id }: { id: string }) {
         ) : null}
         {active === '协作' ? <AccessPanel projectId={id} view={view} /> : null}
       </section>
-    </>
+      </div>
+    </div>
   );
 }
 
