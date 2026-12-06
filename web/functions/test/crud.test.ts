@@ -191,3 +191,30 @@ test('归档是数据保留的软删：行还在，只是对外不存在', async
   assert.ok(row.archived_at, '靠 archived_at 标记，随时可恢复');
   assert.ok(fake.rowsOf('cloud_project').some((p) => p.external_id === 'prj-theirs'), '别人的项目一行都不受影响');
 });
+
+test('审批聚合带上 project_external_id（侧栏待处理队列的深链凭据）', async () => {
+  const { fake, as, project } = await build();
+  const run = fake.seed('cloud_run', {
+    project_id: project.id,
+    external_run_id: 'run-queue',
+    status: 'blocked',
+    phase_tag: 'PROTOCOL_REVIEW',
+  });
+  fake.seed('cloud_approval_request', {
+    run_id: run.id,
+    external_approval_id: 'ap-ext-1',
+    kind: 'protocol',
+    summary: '确认实验协议',
+    options: null,
+    payload_hash: null,
+    status: 'pending',
+    created_at: '2026-12-06T00:00:00.000Z',
+    resolved_at: null,
+  });
+
+  const res = await call(as('owner-1'), '/views/approvals');
+  assert.equal(res.status, 200, res.raw);
+  const items = res.json.approvals as Array<{ project_external_id?: string; summary: string }>;
+  assert.equal(items.length, 1, 'pending 审批在聚合里');
+  assert.equal(items[0]!.project_external_id, 'prj-mine', '队列要能深链回项目页');
+});

@@ -629,16 +629,19 @@ export async function approvalIndex(db: Db, viewer: Viewer, BackendError: Backen
 
   // 先拿 Owner 自己的项目 ID 列表；归档（D4 软删）的项目不再贡献审批，
   // 否则"删除"之后它的审批还一直挂在聚合视图里。
-  const projects = rows<{ id: string; archived_at: string | null }>(
-    await db.from<{ id: string; archived_at: string | null }>('cloud_project').select('id,archived_at').eq('owner_id', viewer.ownerId),
+  const projects = rows<{ id: string; external_id: string; archived_at: string | null }>(
+    await db.from<{ id: string; external_id: string; archived_at: string | null }>('cloud_project').select('id,external_id,archived_at').eq('owner_id', viewer.ownerId),
     BackendError,
   ).filter((p) => !p.archived_at);
   const projectIds = projects.map((p) => p.id);
   if (projectIds.length === 0) return Response.json({ ok: true, approvals: [] });
+  // 侧栏待处理队列要能把审批深链回项目页——聚合投影必须带上项目标识。
+  const projectExternal = new Map(projects.map((p) => [p.id, p.external_id]));
 
   // 查所有 pending 审批
-  const approvalRows: ApprovalRow[] = [];
+  const approvalRows: Array<ApprovalRow & { project_external_id: string }> = [];
   for (const pid of projectIds) {
+    const projectExternalId = projectExternal.get(pid) ?? '';
     const runs = rows<{ id: string; external_run_id: string }>(
       await db.from<{ id: string; external_run_id: string }>('cloud_run').select('id,external_run_id').eq('project_id', pid),
       BackendError,
@@ -653,7 +656,7 @@ export async function approvalIndex(db: Db, viewer: Viewer, BackendError: Backen
         BackendError,
       );
       for (const a of approvals) {
-        approvalRows.push({ ...a, run_id: run.id });
+        approvalRows.push({ ...a, run_id: run.id, project_external_id: projectExternalId });
       }
     }
   }
@@ -675,6 +678,7 @@ export async function approvalIndex(db: Db, viewer: Viewer, BackendError: Backen
     );
     result.push({
       id: a.id,
+      project_external_id: a.project_external_id,
       run_external_id: runRow[0]?.external_run_id ?? a.run_id,
       external_approval_id: a.external_approval_id,
       kind: a.kind,

@@ -34,6 +34,7 @@ import { AuthGate, AuthPanel, GuestBanner, logout, useMe } from './auth';
 import { resolveTabParam, setParam, useUrlState } from './url-state';
 import { StageDetails } from './stage-details';
 import { DetailDrawer } from './detail-drawer';
+import { PendingQueue, type QueueItem } from './pending-queue';
 import { ExperimentEvidence } from './experiment-evidence';
 import { Resources } from './resources';
 import { FileTree } from './file-tree';
@@ -509,6 +510,73 @@ export function deriveNextAction(
     default:
       return null;
   }
+}
+
+/** 云后端 block_reason 码 → block_detail kind（与 views.ts projectView 同源）。 */
+const BLOCK_REASON_KIND: Record<string, string> = {
+  paper_input_required: 'USER_INPUT_REQUIRED',
+  auth_required: 'AUTH_REQUIRED',
+};
+
+/** block_reason 码 → 给人看的一句话（原始码不进 UI）。 */
+const BLOCK_REASON_LABEL: Record<string, string> = {
+  paper_input_required: '待补充论文材料',
+  auth_required: '待配置模型凭据',
+};
+
+const APPROVAL_KIND_LABEL: Record<string, string> = {
+  protocol: '协议',
+  decision: '决策',
+  repair: '修复',
+};
+
+/**
+ * 侧栏待处理队列条目（P1）：需处理的最新运行 + 跨项目 pending 审批。
+ * L2 读者拿不到 status/block_reason → run 项自然缺席（不硬猜）；
+ * 旧后端投影没有 project_external_id 的审批宁缺勿错链。
+ */
+export function buildQueue(
+  projects: ProjectIndexEntry[],
+  approvals: ApprovalRequest[],
+): QueueItem[] {
+  const items: QueueItem[] = [];
+  for (const project of projects) {
+    const run = project.latest_run;
+    if (!run) continue;
+    if (runFilter(run) !== '需处理' && !run.block_reason) continue;
+    const kind =
+      (run.block_reason ? BLOCK_REASON_KIND[run.block_reason] : undefined) ?? run.status ?? '';
+    const action: { label?: string; tab: string; section?: string } =
+      deriveNextAction(kind) ?? { tab: '概览' };
+    const params = new URLSearchParams({ tab: action.tab });
+    if (action.section) params.set('section', action.section);
+    items.push({
+      key: `run:${project.external_id}`,
+      title: project.title,
+      detail:
+        (run.block_reason ? BLOCK_REASON_LABEL[run.block_reason] : undefined) ||
+        labelOf(run.status ?? '') ||
+        '需要处理',
+      path: `/p/${project.external_id}?${params.toString()}`,
+      kind: 'run',
+    });
+  }
+  for (const approval of approvals) {
+    if (approval.status !== 'pending') continue;
+    if (!approval.project_external_id) continue;
+    const kindLabel = APPROVAL_KIND_LABEL[approval.kind] ?? '审批';
+    items.push({
+      key: `approval:${approval.id}`,
+      title: approval.summary || `${kindLabel}待确认`,
+      detail: `${kindLabel} · 待确认`,
+      path: `/p/${approval.project_external_id}?${new URLSearchParams({
+        tab: '审计',
+        section: 'approvals',
+      })}`,
+      kind: 'approval',
+    });
+  }
+  return items;
 }
 
 /**
@@ -1064,8 +1132,27 @@ function HomePage() {
 }
 
 function ConsoleLayout({ children }: { children: ReactElement }) {
-  const [location] = useLocation();
+  const [location, navigate] = useLocation();
   const me = useMe();
+  // 队列与项目列表共享 ['index', false] 缓存（同 key 即同请求）；审批用
+  // 独立 key——ApprovalInbox 的 ['approvals', projectId] 语义不同不混用，
+  // 代价是同端点多一个轻量请求。
+  const indexQuery = useQuery({
+    queryKey: ['index', false],
+    queryFn: () => requestJson<IndexView>('/functions/v1/app/views/index'),
+  });
+  const approvalsQuery = useQuery({
+    queryKey: ['approvals', 'sidebar'],
+    queryFn: () =>
+      requestJson<{ ok: boolean; approvals: ApprovalRequest[] }>(
+        '/functions/v1/app/views/approvals',
+      ),
+    staleTime: 30_000,
+  });
+  const queueItems = buildQueue(
+    indexQuery.data?.projects ?? [],
+    approvalsQuery.data?.approvals ?? [],
+  );
   const currentPath = location.replace(/\/$/, '');
   const demoPath = `/p/${DEMO_PROJECT_ID}`;
   const currentProject = /^\/p\/[^/]+$/.test(currentPath) && currentPath !== demoPath;
@@ -1104,6 +1191,14 @@ function ConsoleLayout({ children }: { children: ReactElement }) {
             </li>
           ) : null}
         </ul>
+        {queueItems.length > 0 ? (
+          <div className="sidebar-section sidebar-queue">
+            <div className="sidebar-section-title">
+              待处理 <span className="sidebar-badge">{queueItems.length}</span>
+            </div>
+            <PendingQueue items={queueItems} onNavigate={navigate} />
+          </div>
+        ) : null}
         <div className="sidebar-section">
           <div className="sidebar-section-title">文档</div>
           <ul className="sidebar-nav">

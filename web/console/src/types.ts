@@ -270,6 +270,8 @@ export interface ProtocolSummary {
  */
 export interface ApprovalRequest {
   id: string;
+  /** 所属项目 external_id——侧栏待处理队列据此深链回项目页（旧后端可能缺省）。 */
+  project_external_id?: string;
   run_external_id: string;
   external_approval_id: string;
   kind: 'protocol' | 'decision' | 'repair';

@@ -161,6 +161,56 @@ body {
   font-family: var(--mono);
 }
 
+/* P1 待处理队列：计数角标 + 可点条目（深链到对应项目页签）。 */
+.sidebar-badge {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--blocked);
+  color: #fff;
+  font-size: 11px;
+  text-align: center;
+  letter-spacing: 0;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.queue-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.queue-item {
+  display: block;
+  padding: 8px 16px;
+  font-size: 13px;
+  color: var(--text);
+  text-decoration: none;
+  border-left: 2px solid transparent;
+  transition: all 0.15s;
+}
+
+.queue-item:hover {
+  background: var(--panel-hover);
+  border-left-color: var(--active);
+}
+
+.queue-item-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-item-detail {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
 .main-content {
   flex: 1;
   min-width: 0;
@@ -678,6 +728,11 @@ a:hover {
   .sidebar-nav a.active {
     border-left-color: transparent;
     border-bottom-color: var(--active);
+  }
+
+  /* 顶栏模式横向导航已拥挤：待处理队列收起，移动端走项目列表「需处理」筛选。 */
+  .sidebar-queue {
+    display: none;
   }
 
   .sidebar-section {
