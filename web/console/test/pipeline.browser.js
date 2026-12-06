@@ -26,6 +26,11 @@ async (page) => {
         })),
         events: [], papers: [], ideas: [], experiments: [], claims: [], protocols: [], unsynced: null,
       };
+    } else if (url.pathname.endsWith('/views/index')) {
+      // 侧栏待处理队列在所有页拉 index；本用例只测链路布局，返回空列表让队列节不出现。
+      body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [] };
+    } else if (url.pathname.endsWith('/views/approvals')) {
+      body = { ok: true, approvals: [] };
     } else if (url.pathname.endsWith('/views/files')) {
       body = { ok: true, capability: { max_file_bytes: 7 * 1024 * 1024, storage_backend: 'qoder_storage' }, files: [], truncated: false };
     } else if (url.pathname.endsWith('/live')) {
