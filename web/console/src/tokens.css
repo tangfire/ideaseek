@@ -838,6 +838,96 @@ a:hover {
   padding-bottom: 0;
 }
 
+/* P1 分组：组头自带聚合状态与开合按钮；折叠节点以 hidden 保留 DOM
+   （保序号、保测试可查），UA 的 hidden 默认样式会被 .flow-node 的
+   display:flex 覆盖，必须显式压回。 */
+.flow-node[hidden] {
+  display: none;
+}
+
+.flow-node:not([hidden]):last-child {
+  padding-bottom: 0;
+}
+
+.flow-group-head {
+  position: relative;
+  padding: 8px 0 12px;
+}
+
+/* 组头竖线贯穿自身全高，上接前一组末节点连线、下触后一组首节点圆点。
+   双类选择器压过 .flow-link 的 top:24px（两者特异性相同，靠顺序会输）。 */
+.flow-link.flow-link-head {
+  top: 0;
+  bottom: 0;
+}
+
+.flow-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.flow-group-toggle:focus-visible {
+  outline: 2px solid var(--active);
+  outline-offset: 3px;
+}
+
+.flow-group-summary {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.flow-group-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--line-bright);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--panel);
+  flex-shrink: 0;
+  /* 组头竖线是绝对定位层，会盖住 static 内容——抬一层让圆点压回线上。 */
+  position: relative;
+  z-index: 1;
+}
+
+.flow-group-head[data-state='ok'] .flow-group-dot {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.flow-group-head[data-state='fail'] .flow-group-dot {
+  border-color: var(--fail);
+  color: var(--fail);
+}
+
+.flow-group-head[data-state='blocked'] .flow-group-dot {
+  border-color: var(--blocked);
+  color: var(--blocked);
+}
+
+.flow-group-head[data-state='quota'] .flow-group-dot {
+  border-color: var(--quota);
+  color: var(--quota);
+}
+
+.flow-group-head[data-state='active'] .flow-group-dot {
+  border-color: var(--active);
+  color: var(--active);
+}
+
 .flow-link {
   position: absolute;
   left: 11px;

@@ -72,6 +72,64 @@ const STAGES = [
   'COMPLETED',
 ] as const;
 
+/**
+ * 15 阶段的展示层四分组（P1）：对齐 WORKFLOW_SPEC 链路语义的四段——
+ * 只是显示包裹，不改名不重排（NFR-12）。已通过的组默认折叠成一行，
+ * 延续"历史不是状态"（P0 完成态折叠同源）。
+ */
+export const STAGE_GROUPS: readonly {
+  key: string;
+  label: string;
+  stages: readonly string[];
+}[] = [
+  { key: 'prep', label: '准备', stages: ['INIT', 'INPUT_READY', 'CALIBRATING'] },
+  { key: 'evidence', label: '证据', stages: ['PAPER_ANALYSIS', 'DATA_READY'] },
+  {
+    key: 'design',
+    label: '设计',
+    stages: [
+      'PROTOCOL_PROPOSED',
+      'PROTOCOL_REVIEW',
+      'COMPARISON_DISCOVERY',
+      'COMPARISON_REPRODUCTION',
+      'BASELINE_VALIDATED',
+    ],
+  },
+  {
+    key: 'verify',
+    label: '验证',
+    stages: ['IDEA_GENERATION', 'IDEA_SCREENING', 'EXPERIMENTING', 'IDEA_REVIEW', 'COMPLETED'],
+  },
+];
+
+/**
+ * 组聚合状态：任一节点的最强状态胜出（fail > blocked > quota > active），
+ * 全部通过才是 ok，其余（含空、全 idle、未上报）保持 idle——宁可显示
+ * "没信号"也不把未上报抹成进行中。
+ */
+export function groupStateOf(mapped: readonly string[]): 'fail' | 'blocked' | 'quota' | 'active' | 'ok' | 'idle' {
+  const priority = ['fail', 'blocked', 'quota', 'active'] as const;
+  for (const level of priority) {
+    if (mapped.includes(level)) return level;
+  }
+  return mapped.length > 0 && mapped.every((s) => s === 'ok') ? 'ok' : 'idle';
+}
+
+/** 阶段/组状态 → 时间线记号（与图例文案配套）。 */
+function flowMark(state: string): string {
+  return state === 'ok'
+    ? '✓'
+    : state === 'active'
+      ? '●'
+      : state === 'fail'
+        ? '✕'
+        : state === 'blocked'
+          ? '!'
+          : state === 'quota'
+            ? '◇'
+            : '';
+}
+
 const STATUS_STATE: Record<string, 'ok' | 'active' | 'blocked' | 'fail' | 'quota' | 'idle'> = {
   SUCCEEDED: 'ok',
   COMPLETED: 'ok',
@@ -523,12 +581,23 @@ export function Pipeline({ stages, projectId, externalRunId, inspectable, comple
   completed?: boolean; durationText?: string | null;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
+  // 分组开合：首次渲染按"全通过即折叠"初始化，之后用户手动开合胜出
+  // （refetch 让组变全通过不自动折叠——不在用户看着时挪动内容）。
+  const [manualOpen, setManualOpen] = useState<Record<string, boolean>>({});
   const byName = new Map(stages.map((s) => [s.stage, s]));
   const stateAt = (stage: string) => {
     const row = byName.get(stage);
     return row ? stateOf(row.state) : 'idle';
   };
   const passed = stages.filter((s) => stateOf(s.state) === 'ok').length;
+  const groupOpen = (group: (typeof STAGE_GROUPS)[number]): boolean => {
+    const manual = manualOpen[group.key];
+    if (manual !== undefined) return manual;
+    const groupStates = group.stages.map(stateAt);
+    const allOk = groupStates.every((s) => s === 'ok');
+    const hasSelected = selected !== null && group.stages.includes(selected);
+    return !allOk || hasSelected;
+  };
   const stageDetail = inspectable && selected && externalRunId ? (
     <StageDetails
       key={selected}
@@ -542,46 +611,70 @@ export function Pipeline({ stages, projectId, externalRunId, inspectable, comple
   const stageList = (
     <>
       <ol className="flow" aria-label="研究阶段">
-        {STAGES.map((stage, i) => {
-          const row = byName.get(stage);
-          const state = stateAt(stage);
-          const mark =
-            state === 'ok'
-              ? '✓'
-              : state === 'active'
-                ? '●'
-                : state === 'fail'
-                  ? '✕'
-                  : state === 'blocked'
-                    ? '!'
-                    : state === 'quota' ? '◇' : '';
+        {STAGE_GROUPS.map((group) => {
+          const groupStates = group.stages.map(stateAt);
+          const agg = groupStateOf(groupStates);
+          const open = groupOpen(group);
+          const groupPassed = groupStates.filter((s) => s === 'ok').length;
           return (
-            <li
-              key={stage}
-              className="flow-node"
-              data-state={state}
-              title={`${PHASE_LABEL[stage]}：${row ? labelOf(row.state) : '未上报'}${row?.gate_note ? ` · ${row.gate_note}` : ''}`}
-            >
-              {i < STAGES.length - 1 ? (
-                <span className="flow-link" data-done={state === 'ok' ? '1' : '0'} aria-hidden />
-              ) : null}
-              {inspectable && externalRunId ? (
+            <Fragment key={group.key}>
+              <li className="flow-group-head" data-state={agg}>
+                <span
+                  className="flow-link flow-link-head"
+                  data-done={agg === 'ok' ? '1' : '0'}
+                  aria-hidden
+                />
                 <button
-                  className="flow-col flow-step"
-                  aria-expanded={selected === stage}
-                  aria-controls={selected === stage ? 'stage-detail' : undefined}
-                  onClick={() => setSelected(selected === stage ? null : stage)}
+                  type="button"
+                  className="flow-group-toggle"
+                  aria-expanded={open}
+                  onClick={() => setManualOpen((prev) => ({ ...prev, [group.key]: !open }))}
                 >
-                  <span className="flow-dot" aria-hidden>{mark}</span>
-                  <span className="flow-label">{i + 1}. {PHASE_LABEL[stage]}</span>
+                  <span className="flow-group-dot" aria-hidden>
+                    {flowMark(agg)}
+                  </span>
+                  <span className="flow-group-title">{group.label}</span>
+                  <span className="flow-group-summary">
+                    通过 {groupPassed}/{group.stages.length}
+                  </span>
                 </button>
-              ) : (
-                <span className="flow-col">
-                  <span className="flow-dot">{mark}</span>
-                  <span className="flow-label">{i + 1}. {PHASE_LABEL[stage]}</span>
-                </span>
-              )}
-            </li>
+              </li>
+              {group.stages.map((stage) => {
+                const i = STAGES.indexOf(stage as (typeof STAGES)[number]);
+                const row = byName.get(stage);
+                const state = stateAt(stage);
+                const mark = flowMark(state);
+                return (
+                  <li
+                    key={stage}
+                    className="flow-node"
+                    data-state={state}
+                    hidden={!open}
+                    title={`${PHASE_LABEL[stage]}：${row ? labelOf(row.state) : '未上报'}${row?.gate_note ? ` · ${row.gate_note}` : ''}`}
+                  >
+                    {i < STAGES.length - 1 ? (
+                      <span className="flow-link" data-done={state === 'ok' ? '1' : '0'} aria-hidden />
+                    ) : null}
+                    {inspectable && externalRunId ? (
+                      <button
+                        className="flow-col flow-step"
+                        aria-expanded={selected === stage}
+                        aria-controls={selected === stage ? 'stage-detail' : undefined}
+                        onClick={() => setSelected(selected === stage ? null : stage)}
+                      >
+                        <span className="flow-dot" aria-hidden>{mark}</span>
+                        <span className="flow-label">{i + 1}. {PHASE_LABEL[stage]}</span>
+                      </button>
+                    ) : (
+                      <span className="flow-col">
+                        <span className="flow-dot">{mark}</span>
+                        <span className="flow-label">{i + 1}. {PHASE_LABEL[stage]}</span>
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </Fragment>
           );
         })}
       </ol>

@@ -9,10 +9,11 @@ import {
   Pipeline,
   RunControlBar,
   deriveNextAction,
+  groupStateOf,
 } from '../src/app';
 import { StepPump } from '../src/panels';
 import { StageTaskList } from '../src/stage-details';
-import type { ProjectView, RunSummary, StageTask } from '../src/types';
+import type { ProjectView, RunSummary, StageProgress, StageTask } from '../src/types';
 
 describe('运行状态与阶段分离', () => {
   const run: RunSummary = { external_run_id: 'run', phase_tag: 'COMPLETED', stage_known: true, started_at: null, finished_at: null, status: 'succeeded' };
@@ -339,5 +340,70 @@ describe('阻断卡 next 直达（P0：建议要能点）', () => {
     );
     expect(html).toContain('查看成本');
     expect(deriveNextAction('QUOTA_EXHAUSTED')).toEqual({ label: '查看成本', tab: '审计', section: 'cost' });
+  });
+});
+
+describe('四阶段分组（P1：完成的历史折叠成一行）', () => {
+  const row = (stage: string, state: string, over: Partial<StageProgress> = {}): StageProgress => ({
+    stage, state, stage_known: true, gate_note: null, blocker_code: null, ...over,
+  });
+  const render = (stages: StageProgress[]): string =>
+    renderToStaticMarkup(<Pipeline stages={stages} projectId="p1" inspectable={false} />);
+
+  it('四个组头按规范顺序渲染，聚合状态取最高优先级', () => {
+    const html = render([
+      row('INIT', 'passed'), row('INPUT_READY', 'passed'), row('CALIBRATING', 'passed'),
+      row('DATA_READY', 'failed'),
+    ]);
+    expect((html.match(/class="flow-group-head"/g) ?? [])).toHaveLength(4);
+    let prev = -1;
+    for (const seg of ['准备', '证据', '设计', '验证']) {
+      const at = html.indexOf(`flow-group-title">${seg}<`);
+      expect(at).toBeGreaterThan(prev);
+      prev = at;
+    }
+    // 证据组含 failed → fail 胜出；准备组全过 → ok。
+    expect(html).toContain('<li class="flow-group-head" data-state="fail">');
+    expect(html).toContain('<li class="flow-group-head" data-state="ok">');
+    expect(html).toContain('通过 3/3');
+  });
+
+  it('全通过组默认折叠：节点 hidden、组头 aria-expanded=false；未通过组展开', () => {
+    // 只给准备组三行 passed；其余组无行 → idle → 展开。
+    const html = render([row('INIT', 'passed'), row('INPUT_READY', 'passed'), row('CALIBRATING', 'passed')]);
+    expect((html.match(/aria-expanded="false"/g) ?? [])).toHaveLength(1);
+    expect((html.match(/aria-expanded="true"/g) ?? [])).toHaveLength(3);
+    expect((html.match(/data-state="ok" hidden/g) ?? [])).toHaveLength(3);
+    // 节点仍留在 DOM（只是 hidden），序号不丢。
+    expect((html.match(/class="flow-node"/g) ?? [])).toHaveLength(15);
+  });
+
+  it('含 active 的组默认展开', () => {
+    const html = render([
+      row('INIT', 'passed'), row('INPUT_READY', 'passed'), row('CALIBRATING', 'active'),
+    ]);
+    expect(html).toContain('<li class="flow-group-head" data-state="active">');
+    expect(html).not.toContain('aria-expanded="false"');
+    expect(html).not.toContain('hidden=""');
+  });
+
+  it('stage_known=false 的未上报行（state=pending→idle）不把组判成全通过', () => {
+    const html = render([
+      row('INIT', 'pending', { stage_known: false }),
+      row('INPUT_READY', 'passed'),
+      row('CALIBRATING', 'passed'),
+    ]);
+    expect(html).not.toContain('aria-expanded="false"');
+    expect(html).not.toContain('hidden=""');
+  });
+
+  it('groupStateOf：fail>blocked>quota>active，全 ok 才 ok，空与混合为 idle', () => {
+    expect(groupStateOf(['ok', 'ok'])).toBe('ok');
+    expect(groupStateOf(['ok', 'idle'])).toBe('idle');
+    expect(groupStateOf(['fail', 'blocked', 'quota', 'active'])).toBe('fail');
+    expect(groupStateOf(['blocked', 'quota', 'active'])).toBe('blocked');
+    expect(groupStateOf(['quota', 'active'])).toBe('quota');
+    expect(groupStateOf(['active', 'ok'])).toBe('active');
+    expect(groupStateOf([])).toBe('idle');
   });
 });

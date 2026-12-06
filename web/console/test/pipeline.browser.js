@@ -26,6 +26,8 @@ async (page) => {
         })),
         events: [], papers: [], ideas: [], experiments: [], claims: [], protocols: [], unsynced: null,
       };
+    } else if (url.pathname.endsWith('/views/files')) {
+      body = { ok: true, capability: { max_file_bytes: 7 * 1024 * 1024, storage_backend: 'qoder_storage' }, files: [], truncated: false };
     } else if (url.pathname.endsWith('/live')) {
       body = { frames: [] };
     } else if (url.pathname.endsWith('/app/step')) {
@@ -40,6 +42,24 @@ async (page) => {
   await page.goto('http://127.0.0.1:5174/#/p/pipeline-review');
   const flow = page.getByRole('list', { name: '研究阶段', exact: true });
   await flow.waitFor();
+
+  // P1 分组初始态：准备组三阶段全过 → 默认折叠；其余组未通过 → 展开。
+  check((await flow.locator('.flow-group-head').count()) === 4, '应渲染 4 个分组头');
+  check((await flow.locator('.flow-node[hidden]').count()) === 3, '全通过的准备组应默认折叠 3 个节点');
+  check((await flow.locator('.flow-group-toggle[aria-expanded="false"]').count()) === 1, '只有准备组应折叠');
+  const prepToggle = flow.locator('.flow-group-toggle', { hasText: '准备' });
+  await prepToggle.click();
+  check((await flow.locator('.flow-node[hidden]').count()) === 0, '点组头应展开折叠组');
+  await prepToggle.click();
+  check((await flow.locator('.flow-node[hidden]').count()) === 3, '再点组头应折回');
+  // 展开全部组做几何测量。
+  for (let guard = 0; guard < 4; guard += 1) {
+    const collapsed = flow.locator('.flow-group-toggle[aria-expanded="false"]');
+    if ((await collapsed.count()) === 0) break;
+    await collapsed.first().click();
+  }
+  check((await flow.locator('.flow-node[hidden]').count()) === 0, '几何测量前应展开全部组');
+
   const measurements = [];
   for (const width of [1440, 1024, 900, 869, 868, 800, 769, 768, 640, 600, 390, 360, 320]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -52,16 +72,22 @@ async (page) => {
         bounds: rect(element), containerWidth: element.parentElement.clientWidth,
         scrollWidth: element.scrollWidth, clientWidth: element.clientWidth,
         vertical: getComputedStyle(element).flexDirection === 'column',
-        nodes: [...element.children].map((node) => ({
+        nodes: [...element.querySelectorAll('.flow-node')].map((node) => ({
           label: node.querySelector('.flow-label').textContent,
           dot: rect(node.querySelector('.flow-dot')),
           link: node.querySelector('.flow-link') ? rect(node.querySelector('.flow-link')) : null,
           done: node.querySelector('.flow-link')?.dataset.done,
         })),
+        heads: [...element.querySelectorAll('.flow-group-head')].map((head) => ({
+          title: head.querySelector('.flow-group-title').textContent,
+          link: rect(head.querySelector('.flow-link-head')),
+        })),
       };
     });
     const near = (a, b) => Math.abs(a - b) <= 1;
     check(result.nodes.length === 15, `${width}px 阶段丢失`);
+    check(result.heads.length === 4, `${width}px 分组头丢失`);
+    check(result.heads.map((h) => h.title).join(',') === '准备,证据,设计,验证', `${width}px 分组顺序错误`);
     // 纵向时间线是全局契约：15 阶段在 1440px 也排不下一排，横向版必然
     // 需要滚动（旧契约还要求宽屏可滚——那正是被否决的交互）。任何宽度
     // 都不得出现横向滚动。
@@ -69,14 +95,23 @@ async (page) => {
     check(result.scrollWidth <= result.clientWidth, `${width}px 出现横向滚动`);
     check(result.bounds.left >= 0 && result.bounds.right <= width + 1, `${width}px 链路超出页面`);
     check(result.nodes[0].label === '1. 初始化' && result.nodes[14].label === '15. 完成', '阶段序号或顺序错误');
+    // 组边界：节点 2→3、4→5、9→10 之间隔着组头，连线由组头竖线桥接。
+    const boundaryHead = { 2: 1, 4: 2, 9: 3 };
     for (let index = 0; index < 14; index += 1) {
       const { dot, link, done } = result.nodes[index];
       const next = result.nodes[index + 1].dot;
       check(link !== null, `${width}px 第 ${index + 1} 条连接缺失`);
       check(done === (index < 3 ? '1' : '0'), '连线错误地表示后续阶段已通过');
       check(near(dot.left, next.left) && next.top > dot.bottom, `${width}px 纵向顺序错误`);
-      check(near(link.top, dot.bottom) && near(link.bottom, next.top), `${width}px 纵向连线断开`);
-      check(near((link.left + link.right) / 2, (dot.left + dot.right) / 2), '纵向连线偏离节点中心');
+      if (boundaryHead[index] !== undefined) {
+        const head = result.heads[boundaryHead[index]].link;
+        check(head.height > 0, `${width}px 组头连线缺失`);
+        check(near(link.bottom, head.top) && near(head.bottom, next.top), `${width}px 跨组连线断开`);
+        check(near((head.left + head.right) / 2, (dot.left + dot.right) / 2), '组头连线偏离节点中心');
+      } else {
+        check(near(link.top, dot.bottom) && near(link.bottom, next.top), `${width}px 纵向连线断开`);
+        check(near((link.left + link.right) / 2, (dot.left + dot.right) / 2), '纵向连线偏离节点中心');
+      }
     }
     check(result.nodes[14].link === null, '最后阶段后出现多余连线');
     measurements.push({ width, vertical: true, connections: 14 });
@@ -90,5 +125,5 @@ async (page) => {
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
   check(await flow.locator('.flow-node[data-state="blocked"]').count() === 1, '切换主题丢失阻断状态');
   check(stepRequests === 0, '布局检查发出了推进请求');
-  return { passed: measurements.length, measurements, gateNote: 'passed', stepRequests };
+  return { passed: measurements.length, measurements, gateNote: 'passed', stepRequests, groups: 4 };
 }
