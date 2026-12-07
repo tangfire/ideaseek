@@ -10,6 +10,7 @@ import {
   buildCommands,
   filterCommands,
   isTypingTarget,
+  nextRowIndex,
 } from '../src/keyboard';
 
 const baseInput = (over: Partial<Parameters<typeof buildCommands>[0]> = {}) => ({
@@ -201,5 +202,18 @@ describe('浮层渲染', () => {
     expect(html).toContain('键盘快捷键');
     expect(html).toContain('打开命令面板');
     expect(renderToStaticMarkup(<HelpOverlay open={false} onClose={() => undefined} />)).toBe('');
+  });
+});
+
+describe('j/k 行导航索引（P2 切片2）', () => {
+  it('空表 -1；不在表内 j 从头、k 从尾；端点钳制', () => {
+    expect(nextRowIndex(0, -1, 'j')).toBe(-1);
+    expect(nextRowIndex(0, 0, 'k')).toBe(-1);
+    expect(nextRowIndex(5, -1, 'j')).toBe(0);
+    expect(nextRowIndex(5, -1, 'k')).toBe(4);
+    expect(nextRowIndex(5, 0, 'k')).toBe(0);
+    expect(nextRowIndex(5, 4, 'j')).toBe(4);
+    expect(nextRowIndex(5, 2, 'j')).toBe(3);
+    expect(nextRowIndex(5, 2, 'k')).toBe(1);
   });
 });

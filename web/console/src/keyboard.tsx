@@ -138,6 +138,18 @@ export function filterCommands(commands: readonly Command[], query: string): Com
 /** ConsoleHome 的"新建项目"按钮回填点：面板动作经它触发既有点击逻辑。 */
 export const createProjectTrigger: { current: HTMLElement | null } = { current: null };
 
+/**
+ * j/k 行导航的下一索引（纯函数）：焦点不在任何行上时 j 从头、k 从尾；
+ * 端点钳制；空表 -1。行集合由 `[data-kbd-row]` 过滤可见元素得到。
+ */
+export function nextRowIndex(count: number, activeIndex: number, key: 'j' | 'k'): number {
+  if (count <= 0) return -1;
+  if (activeIndex < 0) return key === 'j' ? 0 : count - 1;
+  return key === 'j'
+    ? Math.min(activeIndex + 1, count - 1)
+    : Math.max(activeIndex - 1, 0);
+}
+
 const GROUP_LABEL: Record<CommandGroup, string> = {
   context: '页签与小节',
   global: '操作',
@@ -311,6 +323,8 @@ export function HelpOverlay({ open, onClose }: { open: boolean; onClose: () => v
         <dl className="kbd-help-list">
           <dt><kbd>/</kbd></dt>
           <dd>打开命令面板（搜索页签、操作与项目）</dd>
+          <dt><kbd>j</kbd> / <kbd>k</kbd></dt>
+          <dd>列表下一行 / 上一行（Enter 打开有链接的行）</dd>
           <dt><kbd>?</kbd></dt>
           <dd>打开/关闭本帮助</dd>
           <dt><kbd>Esc</kbd></dt>
@@ -348,9 +362,31 @@ export function KeyboardBridge({
       if (event.key === '/') {
         event.preventDefault();
         setPaletteOpen(true);
-      } else if (event.key === '?') {
+        return;
+      }
+      if (event.key === '?') {
         event.preventDefault();
         setHelpOpen((prev) => !prev);
+        return;
+      }
+      if (event.key === 'j' || event.key === 'k') {
+        // 焦点在按钮上时不抢：StepPump 等控件的按键语义归自己。
+        const active = document.activeElement;
+        if (
+          active instanceof HTMLElement &&
+          (active.tagName === 'BUTTON' || active.getAttribute('role') === 'button')
+        ) {
+          return;
+        }
+        const rows = [...document.querySelectorAll<HTMLElement>('[data-kbd-row]')].filter(
+          (row) => row.offsetParent !== null,
+        );
+        const currentIndex = rows.indexOf(active as HTMLElement);
+        const next = nextRowIndex(rows.length, currentIndex, event.key);
+        if (next >= 0) {
+          event.preventDefault();
+          rows[next]?.focus();
+        }
       }
     };
     document.addEventListener('keydown', onKey);

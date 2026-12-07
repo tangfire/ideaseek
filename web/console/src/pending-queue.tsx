@@ -30,6 +30,7 @@ export function PendingQueue({
         <li key={item.key}>
           <a
             className="queue-item"
+            data-kbd-row=""
             href={`#${item.path.split('?')[0]}`}
             onClick={(event) => {
               event.preventDefault();

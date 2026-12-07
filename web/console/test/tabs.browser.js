@@ -57,6 +57,7 @@ async (page) => {
     else if (path.endsWith('/views/materials')) body = { ok: true, materials: [], truncated: false };
     else if (path.endsWith('/views/files'))
       body = { ok: true, capability: { max_file_bytes: 7340032, storage_backend: 'qoder_storage' }, files: [], truncated: false };
+    else if (path.endsWith('/views/index')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [] };
     else if (path.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
     else if (path.endsWith('/views/costs'))
       body = {
@@ -120,6 +121,15 @@ async (page) => {
       .evaluate((el) => document.activeElement === el),
     'Tab 未按页面顺序进入公共运行控件',
   );
+  // P0 控制条把「推进方式说明」折叠插在按钮与面板之间——它可聚焦，
+  // Tab 序如实反映：按钮 → 说明折叠 → 面板。
+  await page.keyboard.press('Tab');
+  check(
+    await page
+      .getByText('推进方式说明', { exact: true })
+      .evaluate((el) => document.activeElement === el),
+    'Tab 未进入推进方式说明折叠',
+  );
   await page.keyboard.press('Tab');
   check(
     await page
@@ -127,6 +137,7 @@ async (page) => {
       .evaluate((el) => document.activeElement === el),
     'Tab 未离开页签进入内容',
   );
+  await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Shift+Tab');
   await current('协作');

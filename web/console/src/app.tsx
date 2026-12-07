@@ -999,7 +999,8 @@ function EventList({
             return (
               <Fragment key={event.seq}>
                 {newPhase}
-                <tr>
+                {/* data-kbd-row：j/k 行导航 opt-in；阶段分组头（newPhase）不加 → 自动跳过 */}
+                <tr tabIndex={-1} data-kbd-row="">
                   <td className="mono" style={{ whiteSpace: 'nowrap' }}>
                     #{event.seq}
                   </td>
@@ -1676,7 +1677,7 @@ function ConsoleHome() {
           </thead>
           <tbody>
             {projects.map((project) => (
-              <tr key={project.external_id}>
+              <tr key={project.external_id} tabIndex={-1} data-kbd-row="">
                 <td data-label="项目">
                   {project.archived ? (
                     <strong>{project.title}</strong>
@@ -1734,7 +1735,13 @@ function ConsoleHome() {
           }}
         >
           {projects.map((project) => (
-            <div key={project.external_id} className="panel" style={{ marginBottom: 0 }}>
+            <div
+              key={project.external_id}
+              className="panel"
+              tabIndex={-1}
+              data-kbd-row=""
+              style={{ marginBottom: 0 }}
+            >
               <h3 style={{ marginTop: 0 }}>
                 {project.archived ? (
                   project.title

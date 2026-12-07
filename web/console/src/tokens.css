@@ -1477,3 +1477,13 @@ kbd {
   border-top: 1px solid var(--line);
   margin-top: 8px;
 }
+
+/* j/k 行导航高亮：程序化 focus 不触发 :focus-visible，必须用 :focus。
+   outline-offset 负值防 tr 边框被裁切。 */
+tr[data-kbd-row]:focus,
+.panel[data-kbd-row]:focus,
+.queue-item[data-kbd-row]:focus {
+  outline: 2px solid var(--active);
+  outline-offset: -2px;
+  background: var(--panel-hover);
+}
