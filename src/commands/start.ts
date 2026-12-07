@@ -1,6 +1,6 @@
 import type { Command } from 'commander';
 import { basename } from 'node:path';
-import { detectEnvironment } from '../runtime/detect.js';
+import { detectEnvironment, visibleGpuCount } from '../runtime/detect.js';
 import { ProjectRuntime } from '../workflow/runtime.js';
 import { adviseNext } from './next.js';
 import { initializeProject } from './init.js';
@@ -87,7 +87,7 @@ export function registerStartCommand(program: Command): void {
                 python: env.python.available,
                 container:
                   env.containerRuntimes.docker.available || env.containerRuntimes.podman.available,
-                gpu: env.gpu.devices.length,
+                gpu: visibleGpuCount(env),
                 cuda: env.gpu.cudaVersion,
               },
               next: nextCommand,
@@ -115,7 +115,7 @@ export function registerStartCommand(program: Command): void {
             env.containerRuntimes.docker.available || env.containerRuntimes.podman.available
               ? 'yes'
               : 'missing'
-          } · gpu ${env.gpu.devices.length}${env.gpu.cudaVersion ? ` · cuda ${env.gpu.cudaVersion}` : ''}\n`,
+          } · gpu ${visibleGpuCount(env)}${env.gpu.cudaVersion ? ` · cuda ${env.gpu.cudaVersion}` : ''}\n`,
         );
         process.stdout.write(`  ${guidance}\n`);
         process.stdout.write(`next: ${nextCommand}\n`);

@@ -119,13 +119,16 @@ export async function collectMechanismContext(root: string): Promise<MechanismCo
   const boundaries: string[] = [];
   for (const ideaId of ideaNames.sort()) {
     try {
-      const files = (await readdir(join(ideasDir, ideaId))).filter((name) =>
+      // persistAnalysis writes under ideas/<id>/experiments/ — the workspace
+      // root holds no analysis file, so this boundary list was always empty.
+      const analysisDir = join(ideasDir, ideaId, 'experiments');
+      const files = (await readdir(analysisDir)).filter((name) =>
         /^analysis-v\d+\.json$/.test(name),
       );
       files.sort();
       const latest = files[files.length - 1];
       if (!latest) continue;
-      const analysis = JSON.parse(await readFile(join(ideasDir, ideaId, latest), 'utf8')) as {
+      const analysis = JSON.parse(await readFile(join(analysisDir, latest), 'utf8')) as {
         verdict?: unknown;
         failureClass?: unknown;
       };
