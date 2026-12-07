@@ -46,3 +46,19 @@ export function setParam(
   else next.set(key, value);
   return next;
 }
+
+/** 项目页签全集（顺序即 UI 顺序）；可见性由 visibleTabs 按权限裁剪。 */
+export const PROJECT_TABS = ['概览', '材料与成果', '运行', '审计', '设置', '协作'] as const;
+
+export type ProjectTab = (typeof PROJECT_TABS)[number];
+
+/**
+ * 页签可见性：设置与协作只有 Owner 可写；审计面板全是 L1 字段，L2 降级下
+ * 整面隐藏（审计里有成本与审批入口）。Project 与命令面板共用这一份裁剪，
+ * 保证键盘可达的页签与实际渲染的页签永远一致。
+ */
+export function visibleTabs(opts: { l2: boolean; canWrite: boolean }): readonly ProjectTab[] {
+  return PROJECT_TABS.filter((name) =>
+    name === '概览' || name === '运行' ? true : name === '材料与成果' ? !opts.l2 : opts.canWrite,
+  );
+}

@@ -31,7 +31,8 @@ import {
   StepPump,
 } from './panels';
 import { AuthGate, AuthPanel, GuestBanner, logout, useMe } from './auth';
-import { resolveTabParam, setParam, useUrlState } from './url-state';
+import { resolveTabParam, setParam, useUrlState, visibleTabs } from './url-state';
+import { KeyboardBridge, createProjectTrigger } from './keyboard';
 import { StageDetails } from './stage-details';
 import { DetailDrawer } from './detail-drawer';
 import { PendingQueue, type QueueItem } from './pending-queue';
@@ -1224,6 +1225,8 @@ function ConsoleLayout({ children }: { children: ReactElement }) {
             </li>
           </ul>
         </div>
+        {/* 键盘可发现性：面板与帮助的入口提示（窄屏顶栏模式隐藏）。 */}
+        <div className="sidebar-kbd-hint muted">按 / 打开命令面板 · 按 ? 查看快捷键</div>
         {/* 账号固定在侧栏左下角（常见应用惯例）：桌面端 margin-top:auto 钉底，
             窄屏其它 section 隐藏，它仍紧跟横向导航，顺序不变。 */}
         <div className="sidebar-section sidebar-account">
@@ -1513,7 +1516,11 @@ function ConsoleHome() {
         <h2 style={{ margin: 0 }}>项目列表</h2>
         {loggedIn ? (
           <button
-            ref={createButton}
+            ref={(el) => {
+              createButton.current = el;
+              // 命令面板的「新建项目」经此触发既有点击逻辑（单向依赖 keyboard）。
+              createProjectTrigger.current = el;
+            }}
             className="btn-primary"
             aria-expanded={creating}
             aria-controls="create-project-panel"
@@ -1918,11 +1925,9 @@ function Project({ id }: { id: string }) {
   const latest = view.runs[0];
   const l2 = view.projection_level === 'l2';
   const canWrite = view.writable === true;
-  // 设置与协作只有 Owner 可写；审计面板全是 L1 字段，L2 降级下整面隐藏。
-  // 审计/设置/协作都是 Owner 的工具：游客与被邀读者看不到（审计里有成本与审批入口）。
-  const tabs = (['概览', '材料与成果', '运行', '审计', '设置', '协作'] as const).filter((name) =>
-    name === '概览' || name === '运行' ? true : name === '材料与成果' ? !l2 : canWrite,
-  );
+  // 页签可见性与命令面板共用 url-state.visibleTabs——键盘可达的页签
+  // 与实际渲染的页签永远一致。
+  const tabs = visibleTabs({ l2, canWrite });
   const active = resolveTabParam(urlParams.get('tab'), tabs);
   return (
     <div className="project-layout">
@@ -3553,8 +3558,22 @@ export function App() {
     location === '/console' || location === '/console/' || location.startsWith('/p/');
 
   // 登录与注册各一个入口，游客横幅上的两个按钮各走一条，省一次"去注册"的点击。
-  if (isLogin) return <AuthPanel initialMode="login" />;
-  if (isRegister) return <AuthPanel initialMode="register" />;
+  if (isLogin) {
+    return (
+      <>
+        <AuthPanel initialMode="login" />
+        <KeyboardBridge auditSections={AUDIT_SECTIONS} demoProjectId={DEMO_PROJECT_ID} />
+      </>
+    );
+  }
+  if (isRegister) {
+    return (
+      <>
+        <AuthPanel initialMode="register" />
+        <KeyboardBridge auditSections={AUDIT_SECTIONS} demoProjectId={DEMO_PROJECT_ID} />
+      </>
+    );
+  }
 
   if (!isConsole) {
     return (
@@ -3569,17 +3588,21 @@ export function App() {
   // 没登录也放行：游客能看公开的演示项目，横幅负责把注册/登录的门指清楚。
   return (
     <AuthGate>
-      <ConsoleLayout>
-        <Switch>
-          <Route path="/p/:id">{(params: { id: string }) => <Project id={params.id} />}</Route>
-          <Route path="/console">
-            <ConsoleHome />
-          </Route>
-          <Route path="/">
-            <ConsoleHome />
-          </Route>
-        </Switch>
-      </ConsoleLayout>
+      <>
+        <ConsoleLayout>
+          <Switch>
+            <Route path="/p/:id">{(params: { id: string }) => <Project id={params.id} />}</Route>
+            <Route path="/console">
+              <ConsoleHome />
+            </Route>
+            <Route path="/">
+              <ConsoleHome />
+            </Route>
+          </Switch>
+        </ConsoleLayout>
+        {/* 键盘桥挂在 console 全域（登录/注册分支同样挂）；营销首页刻意不挂。 */}
+        <KeyboardBridge auditSections={AUDIT_SECTIONS} demoProjectId={DEMO_PROJECT_ID} />
+      </>
     </AuthGate>
   );
 }
