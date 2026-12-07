@@ -104,6 +104,19 @@ export async function releaseProjectLock(projectRoot: string): Promise<void> {
   await rm(lockPath(projectRoot), { force: true });
 }
 
+/**
+ * Releases a lock whose owner process is gone. A live pid is never touched —
+ * it may be a successor that legitimately took over (same invariant as
+ * releaseProjectLock); only the dead-owner case is safe to reclaim, which is
+ * exactly what `watchdog --heal` establishes before calling this.
+ */
+export async function releaseStaleProjectLock(projectRoot: string): Promise<void> {
+  const existing = await readLock(projectRoot);
+  if (!existing || isPidAlive(existing.pid)) return;
+  const { rm } = await import('node:fs/promises');
+  await rm(lockPath(projectRoot), { force: true });
+}
+
 /** Current lock + liveness for `projects` / `status` displays. */
 export async function inspectProjectLock(
   projectRoot: string,

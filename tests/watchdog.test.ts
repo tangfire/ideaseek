@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { IdeaCard } from '../src/idea/card.js';
-import { CLI_BIN, openRuntime } from './helpers.js';
+import { CLI_BIN, createDemoRun, openRuntime } from './helpers.js';
 
 /**
  * Phase 4.5B watchdog: one-shot stalled/dead/stale detection over
@@ -230,4 +230,85 @@ describe('ideaseek watchdog (stalled/dead/stale detection)', () => {
     expect(stalled[0]!.state).toBe('stalled');
     expect(payload.checked.experiments).toBe(2);
   }, 180_000);
+});
+
+describe('ideaseek watchdog --heal (bounded runner bookkeeping)', () => {
+  it('reclaims a stale project lock and exits healthy', async () => {
+    const project = await mkdtemp(join(tmpdir(), 'ideaseek-wd-heal-lock-'));
+    expect((await runCli(project, ['init'])).code).toBe(0);
+    const pid = await deadPid();
+    await writeFile(
+      join(project, '.research', 'project-lock.json'),
+      JSON.stringify({ pid, purpose: 'test', acquiredAt: Date.now() - 60_000 }),
+      'utf8',
+    );
+
+    const healed = await runCli(project, ['watchdog', '--heal', '--json']);
+    expect(healed.code, healed.stderr).toBe(0);
+    const payload = JSON.parse(healed.stdout) as WatchdogPayload & { healed: string[] };
+    expect(payload.healthy).toBe(true);
+    expect(payload.healed.join('\n')).toContain('reclaimed stale project lock');
+    await expect(readFile(join(project, '.research', 'project-lock.json'), 'utf8')).rejects.toThrow();
+  }, 120_000);
+
+  it('refuses to restart a supervisor for a run that is not RUNNING', async () => {
+    const project = await mkdtemp(join(tmpdir(), 'ideaseek-wd-heal-sup-'));
+    expect((await runCli(project, ['init'])).code).toBe(0);
+    const pid = await deadPid();
+    const { writeDaemonInfo } = await import('../src/runtime/daemon.js');
+    writeDaemonInfo(join(project, '.research'), {
+      runId: 'run-does-not-exist',
+      pid,
+      startedAt: Date.now() - 60_000,
+      heartbeatAt: Date.now() - 60_000,
+      logPath: 'log',
+      version: 'test',
+    });
+
+    const healed = await runCli(project, ['watchdog', '--heal', '--json']);
+    // run missing → no respawn, supervisor finding remains → honest exit2
+    expect(healed.code).toBe(2);
+    const payload = JSON.parse(healed.stdout) as WatchdogPayload & { healed: string[] };
+    expect(payload.healed.join('\n')).toContain('supervisor not restarted');
+    expect(payload.healed.join('\n')).toContain('run-does-not-exist');
+    expect(payload.findings.some((f) => f.scope === 'supervisor')).toBe(true);
+  }, 120_000);
+
+  it('respawns the supervisor through the injected seam when the run is RUNNING', async () => {
+    const project = await mkdtemp(join(tmpdir(), 'ideaseek-wd-heal-respawn-'));
+    expect((await runCli(project, ['init'])).code).toBe(0);
+    const pid = await deadPid();
+    const { writeDaemonInfo } = await import('../src/runtime/daemon.js');
+    const rt = await openRuntime(project, { recover: false });
+    let runId: string;
+    try {
+      const run = await createDemoRun(rt);
+      await rt.db.resumeRun(run.runId); // queued → RUNNING (supervise requires it)
+      runId = run.runId;
+    } finally {
+      await rt.close();
+    }
+    writeDaemonInfo(join(project, '.research'), {
+      runId,
+      pid,
+      startedAt: Date.now() - 60_000,
+      heartbeatAt: Date.now() - 60_000,
+      logPath: 'log',
+      version: 'test',
+    });
+
+    const { detectWatchdog, healWatchdog } = await import('../src/runtime/watchdog.js');
+    const report = await detectWatchdog(project);
+    expect(report.healthy).toBe(false);
+    let spawned: string | null = null;
+    const result = await healWatchdog(project, report, {
+      harnessKind: 'fake',
+      spawnSupervisor: async (id) => {
+        spawned = id;
+        return 12345;
+      },
+    });
+    expect(spawned).toBe(runId);
+    expect(result.actions.join('\n')).toContain('restarted supervisor pid 12345');
+  }, 120_000);
 });

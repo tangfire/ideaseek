@@ -13,8 +13,12 @@ export function registerWatchdogCommand(program: Command): void {
     .command('watchdog')
     .description('detect stalled/dead/stale workers, supervisor, lock and experiment progress')
     .option('--json', 'machine-readable output')
+    .option(
+      '--heal',
+      'restart a dead supervisor and reclaim a stale lock (runner bookkeeping only — never launches new work)',
+    )
     .action(
-      action(async (opts: { json?: boolean }) => {
+      action(async (opts: { json?: boolean; heal?: boolean }) => {
         const { findProjectRoot } = await import('../config/paths.js');
         const root = await findProjectRoot(process.cwd());
         if (!root) {
@@ -23,12 +27,25 @@ export function registerWatchdogCommand(program: Command): void {
             'no IdeaSeek project here; run: ideaseek init',
           );
         }
-        const { detectWatchdog } = await import('../runtime/watchdog.js');
-        const report = await detectWatchdog(root);
+        const { detectWatchdog, healWatchdog } = await import('../runtime/watchdog.js');
+        let report = await detectWatchdog(root);
+        let healed: string[] = [];
+        if (opts.heal && !report.healthy) {
+          const { resolveHarnessKind } = await import('./shared.js');
+          const result = await healWatchdog(root, report, {
+            harnessKind: resolveHarnessKind(undefined),
+            scriptPath: process.argv[1] ?? null,
+          });
+          healed = result.actions;
+          report = result.after;
+        }
 
         if (opts.json) {
-          process.stdout.write(jsonLine(report));
+          process.stdout.write(jsonLine({ ...report, healed }));
           return report.healthy ? 0 : 2;
+        }
+        for (const actionLine of healed) {
+          process.stdout.write(`  [healed] ${actionLine}\n`);
         }
         if (report.healthy) {
           process.stdout.write(

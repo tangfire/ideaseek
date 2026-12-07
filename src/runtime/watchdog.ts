@@ -10,6 +10,7 @@
  */
 
 import { readdir, readFile } from 'node:fs/promises';
+import { join as joinPath } from 'node:path';
 import { daemonSummary, inspectProjectLock } from './project-lock.js';
 
 export type WatchdogScope = 'worker' | 'supervisor' | 'lock' | 'experiment';
@@ -140,4 +141,120 @@ export async function detectWatchdog(
   // Stable, human-scannable order.
   findings.sort((a, b) => a.scope.localeCompare(b.scope) || a.target.localeCompare(b.target));
   return { checkedAt: now, healthy: findings.length === 0, findings, checked };
+}
+
+export interface HealOptions {
+  /** Harness kind forwarded to the respawned `supervise` child. */
+  harnessKind: string;
+  /** process.argv[1] of the CLI — required for the real respawn. */
+  scriptPath?: string | null;
+  /** Test seam: replaces the real detached-supervisor spawn. */
+  spawnSupervisor?: (runId: string) => Promise<number | null>;
+}
+
+export interface HealResult {
+  actions: string[];
+  after: WatchdogReport;
+}
+
+/**
+ * `watchdog --heal` — bounded runner bookkeeping ONLY: reclaim a stale
+ * project lock and restart a dead supervisor whose run is still RUNNING.
+ * Never launches new work (queued tasks were approved at enqueue time;
+ * protected actions stay behind their own gates). Stale workers and stalled
+ * experiments clear through runtime recovery once a runner is back — this
+ * function only restores the runner.
+ */
+export async function healWatchdog(
+  root: string,
+  report: WatchdogReport,
+  opts: HealOptions,
+): Promise<HealResult> {
+  const actions: string[] = [];
+  if (report.healthy) return { actions, after: report };
+
+  if (report.findings.some((f) => f.scope === 'lock')) {
+    try {
+      const { releaseStaleProjectLock } = await import('./project-lock.js');
+      await releaseStaleProjectLock(root);
+      actions.push('reclaimed stale project lock');
+    } catch (error) {
+      actions.push(`lock reclaim failed: ${String((error as Error).message).slice(0, 120)}`);
+    }
+  }
+
+  const daemon = daemonSummary(root);
+  if (daemon && daemon.state === 'process gone') {
+    const { readDaemonInfo } = await import('./daemon.js');
+    const info = readDaemonInfo(joinPath(root, '.research'));
+    const { ProjectRuntime } = await import('../workflow/runtime.js');
+    const runtime = await ProjectRuntime.open({ cwd: root, recover: false });
+    try {
+      const run = info ? await runtime.db.getRun(info.runId) : null;
+      if (run && run.status === 'RUNNING') {
+        const pid = opts.spawnSupervisor
+          ? await opts.spawnSupervisor(run.runId)
+          : await respawnSupervisor(root, run.runId, info?.startedAt ?? Date.now(), opts);
+        if (pid) {
+          actions.push(`restarted supervisor pid ${pid} for run ${run.runId}`);
+        } else {
+          actions.push('supervisor restart failed — start with: ideaseek run --detach');
+        }
+      } else {
+        actions.push(
+          `supervisor not restarted: run ${info?.runId ?? 'unknown'} is ` +
+            `${run?.status ?? 'missing'} — start fresh with: ideaseek run --detach`,
+        );
+      }
+    } finally {
+      await runtime.close();
+    }
+  }
+
+  if (report.findings.some((f) => f.scope === 'worker' || f.scope === 'experiment')) {
+    const restarted = actions.some((a) => a.startsWith('restarted supervisor'));
+    actions.push(
+      restarted
+        ? 'stale workers/experiments: runtime recovery on the new supervisor reclaims expired leases and resumes queued tasks'
+        : 'stale workers/experiments need a runner: ideaseek run --detach (lease recovery then resumes them)',
+    );
+  }
+
+  return { actions, after: await detectWatchdog(root) };
+}
+
+/** Mirrors `run --detach`: spawn `supervise` detached and rewrite daemon metadata. */
+async function respawnSupervisor(
+  root: string,
+  runId: string,
+  previousStartedAt: number,
+  opts: HealOptions,
+): Promise<number | null> {
+  if (!opts.scriptPath) return null;
+  const { spawn } = await import('node:child_process');
+  const { openSync, closeSync } = await import('node:fs');
+  const { mkdir } = await import('node:fs/promises');
+  const { projectPaths } = await import('../config/paths.js');
+  const { writeDaemonInfo, readCliVersion } = await import('./daemon.js');
+  const paths = projectPaths(root);
+  await mkdir(paths.logsDir, { recursive: true });
+  const logPath = joinPath(paths.logsDir, `${runId}.log`);
+  const fd = openSync(logPath, 'a');
+  const child = spawn(
+    process.execPath,
+    [opts.scriptPath, 'supervise', '--run', runId, '--harness', opts.harnessKind],
+    { cwd: root, detached: true, stdio: ['ignore', fd, fd] },
+  );
+  closeSync(fd);
+  if (!child.pid) return null;
+  child.unref();
+  writeDaemonInfo(paths.researchDir, {
+    runId,
+    pid: child.pid,
+    startedAt: Number.isFinite(previousStartedAt) ? previousStartedAt : Date.now(),
+    heartbeatAt: Date.now(),
+    logPath,
+    version: readCliVersion(),
+  });
+  return child.pid;
 }
