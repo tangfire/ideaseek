@@ -18,6 +18,9 @@ async (page) => {
       events: [{ seq: 1, ts: '2026-11-25T00:00:00Z', phase_tag: 'PAPER_ANALYSIS', type: 'task_created', summary: '测试事件', level: 'info', gap_before: 0, truncated: false }] };
     else if (url.pathname.endsWith('/live')) body = { frames: [] };
     else if (url.pathname.endsWith('/views/llm-config')) body = { ok: true, configured: false, provider: null, base_url: null, model: null, validated_at: null };
+    else if (url.pathname.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
+    else if (url.pathname.endsWith('/views/files')) body = { ok: true, capability: { max_file_bytes: 7340032, storage_backend: 'qoder_storage' }, files: [], truncated: false };
+    else if (url.pathname.endsWith('/views/commands')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projection_level: 'full', writable: true, commands: [], provisioning: [] };
     else throw new Error(`未声明的请求：${url.pathname}`);
     check(route.request().method() === 'GET', '布局检查不应发起写操作');
     await route.fulfill({ json: body });

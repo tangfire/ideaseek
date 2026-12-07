@@ -313,6 +313,138 @@ main {
   color: var(--muted);
 }
 
+/* P3 底部输出面板：流内 sticky 插槽（自带占位，无 padding 补偿），
+   z-index 9 —— 高于吸顶控制条(8)、低于抽屉/命令面板(100/101)。 */
+.output-panel {
+  position: sticky;
+  bottom: 0;
+  z-index: 9;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+}
+
+.output-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 0;
+}
+
+.output-panel-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.output-panel-toggle:focus-visible {
+  outline: 2px solid var(--active);
+  outline-offset: 2px;
+}
+
+.output-panel-count,
+.output-panel-note {
+  font-size: 12px;
+}
+
+.output-panel-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--active);
+  font-size: 13px;
+  cursor: pointer;
+  margin-left: auto;
+}
+
+.output-panel-link:hover {
+  text-decoration: underline;
+}
+
+.output-panel-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 4px 10px;
+  font-size: 13px;
+}
+
+.output-panel-body {
+  position: relative;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-bottom: 8px;
+}
+
+.output-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  padding: 3px 4px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+}
+
+.output-line-time {
+  color: var(--muted);
+  font-family: var(--mono);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.output-line-type {
+  color: var(--text);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* 摘要永远 ellipsis：320px 下不允许横向滚动（responsive 契约把关）。 */
+.output-line-summary {
+  color: var(--muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.output-gap {
+  flex-shrink: 0;
+}
+
+.output-panel-empty {
+  padding: 12px 4px;
+  font-size: 13px;
+}
+
+.output-jump {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  background: var(--active);
+  color: var(--on-active);
+  border: none;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 35%);
+}
+
+.output-jump:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
 .project-main {
   flex: 1;
   min-width: 0;
@@ -738,6 +870,11 @@ a:hover {
   /* 键盘提示只对物理键盘有意义。 */
   .sidebar-kbd-hint {
     display: none;
+  }
+
+  /* 窄屏纵向空间金贵：输出面板 body 收到40vh。 */
+  .output-panel-body {
+    max-height: 40vh;
   }
 
   .sidebar-section {

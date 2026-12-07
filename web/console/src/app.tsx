@@ -35,6 +35,7 @@ import { resolveTabParam, setParam, useUrlState, visibleTabs } from './url-state
 import { KeyboardBridge, createProjectTrigger } from './keyboard';
 import { StageDetails } from './stage-details';
 import { DetailDrawer } from './detail-drawer';
+import { EVENT_TYPE_LABEL, OutputPanel, ago } from './output-panel';
 import { PendingQueue, type QueueItem } from './pending-queue';
 import { ExperimentEvidence } from './experiment-evidence';
 import { Resources } from './resources';
@@ -243,81 +244,6 @@ function labelOf(value: string): string {
   return STATUS_LABEL[value] ?? PHASE_LABEL[value] ?? value;
 }
 
-/**
- * 事件类型中文化——类型名是后端契约（英文 snake_case），展示层翻成中文，
- * 未知类型原样显示（宁可露英文也不编造含义）。与 PHASE_LABEL 一样只做映射。
- */
-const EVENT_TYPE_LABEL: Record<string, string> = {
-  run_created: '运行已创建',
-  run_completed: '运行完成',
-  run_failed: '运行失败',
-  run_blocked: '运行受阻',
-  run_paused: '运行暂停',
-  run_resumed: '运行恢复',
-  run_canceled: '运行取消',
-  task_enqueued: '任务入队',
-  task_started: '任务开始',
-  task_leased: '任务已认领',
-  task_succeeded: '任务完成',
-  task_failed: '任务失败',
-  task_blocked: '任务受阻',
-  task_canceled: '任务取消',
-  task_reclaimed: '任务回收',
-  task_result: '任务结果',
-  task_commit_interrupted: '提交中断',
-  task_commit_resumed: '提交恢复',
-  model_usage: '模型用量',
-  harness_tool_call: '工具调用',
-  agent_message: '助手消息',
-  agent_turn: '编码回合',
-  experiment_progress: '实验进度',
-  experiment_plan: '实验计划',
-  experiment_bridge: '实验桥接',
-  decision: '决策',
-  input_drift: '输入漂移',
-  recovery: '恢复',
-  review: '评审',
-  feedback: '反馈',
-  consolidation: '知识合并',
-  research_sync: '研究同步',
-  artifact_committed: '产出已提交',
-  claim_audit: '结论审计',
-  evidence_verdict: '证据判定',
-  novelty_verdict: '新颖性判定',
-  integrity_forensics: '完整性检查',
-  idea_candidates: '候选想法',
-  idea_discuss: '想法讨论',
-  idea_improve: '想法改进',
-  mechanism_analysis: '机制分析',
-  ablation_plan: '消融计划',
-  dataset_discovery: '数据集发现',
-  dataset_linked: '数据集关联',
-  paper_plan: '论文计划',
-  paper_write: '论文撰写',
-  paper_compile: '论文编译',
-  paper_figure: '论文插图',
-  figure_render: '图形渲染',
-  diagram_render: '图表渲染',
-  // 云端引擎写入的阶段/任务事件（web/functions）。
-  project_created: '项目已创建',
-  project_create: '项目创建',
-  phase_entered: '进入阶段',
-  phase_advanced: '推进阶段',
-  run_start: '运行开始',
-  run_cancel: '运行取消',
-  task_completed: '任务完成',
-  calibrated: '校准完成',
-  paper_analyzed: '论文分析完成',
-  data_prepared: '数据准备完成',
-  protocol_proposed: '协议已提出',
-  comparisons_discovered: '发现对比方法',
-  comparison_reproduced: '复现对比方法',
-  baseline_validated: '基线已验证',
-  idea_generated: '生成想法',
-  ideas_screened: '筛选想法完成',
-  experiment_completed: '实验完成',
-  quota_exhausted: '额度耗尽',
-};
 
 const STRATEGY_LABEL: Record<string, string> = {
   starter: '入门',
@@ -343,17 +269,6 @@ function stateOf(value: string | null | undefined): string {
   return (value && STATUS_STATE[value]) || 'idle';
 }
 
-function ago(iso: string | null): string {
-  if (!iso) return '从未';
-  const ms = Date.now() - new Date(iso).getTime();
-  if (!Number.isFinite(ms)) return '未知';
-  const minutes = Math.round(ms / 60_000);
-  if (minutes < 1) return '刚刚';
-  if (minutes < 60) return `${minutes} 分钟前`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours} 小时前`;
-  return `${Math.round(hours / 24)} 天前`;
-}
 
 export function Chips({ run }: { run: RunSummary }) {
   const sameStage =
@@ -1302,6 +1217,17 @@ function runFilter(run: RunSummary | null): (typeof LIST_FILTERS)[number] {
 }
 
 /**
+ * 输出面板默认开合（P3）：终态=历史折叠、非终态且有事件才默认展开——
+ * 与 Pipeline 分组同语义：用户手动开合（panelManual）胜过推导。
+ */
+export function defaultPanelOpen(events: EventRow[], status: string | undefined): boolean {
+  if (events.length === 0) return false;
+  if (!status) return false;
+  const terminal = ['SUCCEEDED', 'COMPLETED', 'FAILED', 'CANCELED', 'INVALID'];
+  return !terminal.includes(status.toUpperCase());
+}
+
+/**
  * 行内改名 / 归档 / 恢复（§5.2-5.3）。只有自己的项目才渲染操作——
  * 平台演示不是你的，在它上面摆"归档"只会让人误伤入口。
  * 归档必须把标题原样打一遍（服务端也这么校验），防手滑。
@@ -1885,6 +1811,10 @@ function Project({ id }: { id: string }) {
   const { params: urlParams, update: updateUrl, navigate } = useUrlState();
   // 详情抽屉是视图状态：进 URL（刷新/分享/后退都回到同一详情）。
   const detailStage = resolveStageParam(urlParams.get('detail'));
+  // 输出面板开合：null=按 run 状态推导（终态折叠），手动开合胜出——
+  // 与 Pipeline 分组的 manualOpen 同语义。必须留在 early return 之前
+  // （revoked/加载/错误分支会提前 return，hook 数不能随渲染路径变化）。
+  const [panelManual, setPanelManual] = useState<boolean | null>(null);
   const refetch = query.refetch;
 
   useEffect(() => {
@@ -1930,6 +1860,7 @@ function Project({ id }: { id: string }) {
   }
   const view = query.data;
   const latest = view.runs[0];
+  const panelOpen = panelManual ?? defaultPanelOpen(view.events, latest?.status);
   const l2 = view.projection_level === 'l2';
   const canWrite = view.writable === true;
   // 页签可见性与命令面板共用 url-state.visibleTabs——键盘可达的页签
@@ -2054,7 +1985,6 @@ function Project({ id }: { id: string }) {
                 条事件被丢弃
               </p>
             ) : null}
-            <RecentEvents events={view.events} lastSyncAt={view.project.last_sync_at} />
           </>
         ) : null}
 
@@ -2100,6 +2030,17 @@ function Project({ id }: { id: string }) {
         ) : null}
         {active === '协作' ? <AccessPanel projectId={id} view={view} /> : null}
       </section>
+      {/* 底部输出面板：流内 sticky 插槽（自带占位），常驻于所有页签之下。 */}
+      {!l2 && latest ? (
+        <OutputPanel
+          events={view.events}
+          lastSyncAt={view.project.last_sync_at}
+          open={panelOpen}
+          onToggle={setPanelManual}
+          latestRunId={latest.external_run_id}
+          onOpenHistory={() => updateUrl((prev) => setParam(prev, 'tab', '运行'))}
+        />
+      ) : null}
       </div>
     </div>
   );
@@ -2614,40 +2555,6 @@ export function OutputChain({ view }: { view: ProjectView }) {
           ) : null}
         </section>
       </div>
-    </div>
-  );
-}
-
-/** 概览页只展示最近几条事件；完整过滤与分页在"运行"面。 */
-function RecentEvents({ events, lastSyncAt }: { events: EventRow[]; lastSyncAt: string | null }) {
-  if (events.length === 0) return null;
-  const recent = events.slice(-8).reverse();
-  return (
-    <div style={{ marginTop: 24 }}>
-      <h2>最近事件</h2>
-      <p className="muted" style={{ fontSize: 14, margin: '0 0 8px' }}>
-        数据来自 {ago(lastSyncAt)}的一批同步 · 完整事件在"运行"面
-      </p>
-      <table>
-        <tbody>
-          {recent.map((event) => (
-            <tr key={event.seq}>
-              <td className="mono muted" style={{ whiteSpace: 'nowrap' }}>
-                {new Date(event.ts).toLocaleTimeString()}
-              </td>
-              <td>
-                {event.summary}
-                {event.truncated ? (
-                  <span className="muted" title="摘要被截断至 400 字符">
-                    {' '}
-                    …（已截断）
-                  </span>
-                ) : null}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }
