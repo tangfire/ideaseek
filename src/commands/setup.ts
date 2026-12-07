@@ -5,7 +5,7 @@ import { IdeaseekError } from '../core/errors.js';
 import { writeFileAtomic } from '../core/atomic.js';
 import { CONFIG_VERSION, loadConfig, type LoadedConfig } from '../config/config.js';
 import { isProjectRoot, projectPaths } from '../config/paths.js';
-import { detectEnvironment, type EnvironmentReport } from '../runtime/detect.js';
+import { detectEnvironment, visibleGpuCount, type EnvironmentReport } from '../runtime/detect.js';
 import { action, jsonLine } from './shared.js';
 
 /**
@@ -83,8 +83,12 @@ function applyDetection(
   if (!env.python.available) {
     notes.push('python not detected; install it before Phase 2 paper workers');
   }
-  if (!env.gpu.nvidiaSmi.available) {
+  if (visibleGpuCount(env) === 0 && !env.gpu.amdDeviceNode) {
     notes.push('no GPU visible — exploration scales run without one');
+  } else if (!env.gpu.nvidiaSmi.available && env.gpu.rocmDevices.length > 0) {
+    notes.push(
+      'AMD GPU detected (ROCm) — experiments need a ROCm build of PyTorch, CUDA builds see no device',
+    );
   }
   return { changed, notes };
 }
@@ -202,7 +206,7 @@ export function registerSetupCommand(program: Command): void {
             env.containerRuntimes.docker.available || env.containerRuntimes.podman.available
               ? 'yes'
               : 'missing'
-          } · gpu ${env.gpu.devices.length}\n`,
+          } · gpu ${visibleGpuCount(env)}\n`,
         );
         process.stdout.write('  credentials: not configured (Phase 1 wires DSH providers)\n');
         process.stdout.write('next: ideaseek doctor\n');

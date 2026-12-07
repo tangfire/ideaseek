@@ -35,6 +35,9 @@ describe('environment detection', () => {
     expect(env.python.candidates).toContain('python3');
     expect(typeof env.containerRuntimes.docker.available).toBe('boolean');
     expect(Array.isArray(env.gpu.devices)).toBe(true);
+    expect(typeof env.gpu.rocmSmi.available).toBe('boolean');
+    expect(Array.isArray(env.gpu.rocmDevices)).toBe(true);
+    expect(typeof env.gpu.amdDeviceNode).toBe('boolean');
     expect(env.platform.os).toBe(process.platform);
     expect(env.detectedAt).toBeGreaterThan(0);
   }, 15_000);

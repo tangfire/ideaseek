@@ -8,7 +8,7 @@ CLI 名称为 `ideaseek`，每条命令默认在当前目录寻找 `.research/`�
 ideaseek init
 ideaseek start --question "..."
 ideaseek setup
-ideaseek doctor
+ideaseek doctor [--fix]
 ideaseek models
 ideaseek models list
 ideaseek models providers

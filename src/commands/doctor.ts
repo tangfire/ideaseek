@@ -5,7 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { DSH_SDK_VERSION } from '../dsh/dsh-adapter.js';
 import { IdeaseekError } from '../core/errors.js';
 import { findProjectRoot, projectPaths } from '../config/paths.js';
-import { detectEnvironment, type EnvironmentReport } from '../runtime/detect.js';
+import {
+  detectEnvironment,
+  probeCommand,
+  type CommandProbe,
+  type EnvironmentReport,
+} from '../runtime/detect.js';
 import { ProjectRuntime } from '../workflow/runtime.js';
 import { action, jsonLine } from './shared.js';
 
@@ -18,6 +23,147 @@ interface Check {
 }
 
 const MARK: Record<Level, string> = { ok: '✓', warn: '⚠', error: '✗', info: '·' };
+
+/**
+ * GPU row. nvidia-smi alone read a ROCm host (AMD Instinct, no NVIDIA driver)
+ * as "no GPU visible", which is false — the box has compute, it just needs a
+ * ROCm build of PyTorch rather than a CUDA one.
+ */
+export function gpuCheck(env: Pick<EnvironmentReport, 'gpu'>): Check {
+  if (env.gpu.nvidiaSmi.available) {
+    return {
+      level: 'ok',
+      name: 'gpu',
+      detail:
+        `${env.gpu.devices.length} device(s)` +
+        `${env.gpu.cudaVersion ? `, CUDA ${env.gpu.cudaVersion}` : ''}` +
+        `${env.gpu.devices.length ? `: ${env.gpu.devices.join('; ')}` : ''}`,
+    };
+  }
+  if (env.gpu.rocmDevices.length > 0) {
+    const version = env.gpu.rocmSmi.version ? ` (rocm-smi ${env.gpu.rocmSmi.version})` : '';
+    return {
+      level: 'ok',
+      name: 'gpu',
+      detail:
+        `${env.gpu.rocmDevices.length} AMD GPU(s) via ROCm${version}: ` +
+        `${env.gpu.rocmDevices.join('; ')} — usable through a ROCm build of ` +
+        'PyTorch; CUDA builds see no device here',
+    };
+  }
+  if (env.gpu.amdDeviceNode) {
+    return {
+      level: 'warn',
+      name: 'gpu',
+      detail:
+        '/dev/kfd present (AMD compute device) but rocm-smi found no GPU — ' +
+        'install ROCm tools (rocm-smi) to use it',
+    };
+  }
+  return {
+    level: 'info',
+    name: 'gpu',
+    detail:
+      'no GPU detected (neither nvidia-smi nor rocm-smi) — not needed until a GPU experiment is approved',
+  };
+}
+
+/** `paper compile` shells out to latexmk; pdflatex alone is not enough. */
+export function latexCheck(pdflatex: CommandProbe, latexmk: CommandProbe): Check {
+  const missing = [
+    pdflatex.available ? null : 'pdflatex',
+    latexmk.available ? null : 'latexmk',
+  ].filter((name): name is string => name !== null);
+  if (missing.length === 0) {
+    return { level: 'ok', name: 'latex', detail: 'pdflatex + latexmk available (paper compile)' };
+  }
+  return {
+    level: 'warn',
+    name: 'latex',
+    detail:
+      `${missing.join(' and ')} not found — install TeX Live ` +
+      '(Debian/Ubuntu: apt-get install texlive-latex-base latexmk) for `ideaseek paper compile`',
+  };
+}
+
+/** Visual page analysis renders PDF pages through pdftoppm (poppler). */
+export function pdfRenderCheck(pdftoppm: CommandProbe): Check {
+  if (pdftoppm.available) {
+    return {
+      level: 'ok',
+      name: 'pdf-render',
+      detail: `pdftoppm${pdftoppm.version ? ` ${pdftoppm.version}` : ''} available (visual page rendering)`,
+    };
+  }
+  return {
+    level: 'warn',
+    name: 'pdf-render',
+    detail:
+      'pdftoppm not found — visual page analysis fails closed (Debian/Ubuntu: ' +
+      'apt-get install poppler-utils)',
+  };
+}
+
+/** `paper diagram` emits SVG; graphicx needs a converter to place it. */
+export function svgConverterCheck(inkscape: CommandProbe, rsvg: CommandProbe): Check {
+  if (inkscape.available || rsvg.available) {
+    return {
+      level: 'ok',
+      name: 'svg-converter',
+      detail: 'SVG→PDF converter available (inkscape or rsvg-convert)',
+    };
+  }
+  return {
+    level: 'info',
+    name: 'svg-converter',
+    detail:
+      'no SVG→PDF converter — `paper diagram` SVGs will be skipped by ' +
+      '`paper compile --place-figures` (Debian/Ubuntu: apt-get install librsvg2-bin)',
+  };
+}
+
+/** The three optional tool rows, probed together so `--fix` can refresh them. */
+async function collectToolChecks(): Promise<Check[]> {
+  const [pdflatex, latexmk, pdftoppm, inkscape, rsvg] = await Promise.all([
+    probeCommand('pdflatex', ['--version']),
+    probeCommand('latexmk', ['--version']),
+    probeCommand('pdftoppm', ['-v']),
+    probeCommand('inkscape', ['--version']),
+    probeCommand('rsvg-convert', ['--version']),
+  ]);
+  return [
+    latexCheck(pdflatex, latexmk),
+    pdfRenderCheck(pdftoppm),
+    svgConverterCheck(inkscape, rsvg),
+  ];
+}
+
+export interface InstallPlan {
+  packages: string[];
+  reasons: string[];
+}
+
+/**
+ * Maps the optional tool rows to the Debian/Ubuntu packages that provide the
+ * missing binaries. Pure — `--fix` shows this plan before anything is written,
+ * and the unit test asserts it without touching apt.
+ */
+export function aptInstallPlan(checks: Pick<Check, 'name' | 'level'>[]): InstallPlan | null {
+  const wanted = new Map<string, string>();
+  for (const check of checks) {
+    if (check.level === 'ok') continue;
+    if (check.name === 'latex') {
+      wanted.set('texlive-latex-base', 'pdflatex for `ideaseek paper compile`');
+      wanted.set('latexmk', 'latexmk for `ideaseek paper compile`');
+    } else if (check.name === 'pdf-render') {
+      wanted.set('poppler-utils', 'pdftoppm for visual page rendering');
+    } else if (check.name === 'svg-converter') {
+      wanted.set('librsvg2-bin', 'rsvg-convert for SVG→PDF figures');
+    }
+  }
+  if (wanted.size === 0) return null;
+  return { packages: [...wanted.keys()], reasons: [...wanted.values()] };
+}
 
 function fmtBytes(bytes: number | null): string {
   if (bytes === null) return 'unknown';
@@ -34,10 +180,16 @@ function fmtBytes(bytes: number | null): string {
 export function registerDoctorCommand(program: Command): void {
   program
     .command('doctor')
-    .description('check configuration, project state and host environment (read-only)')
+    .description(
+      'check configuration, project state and host environment (read-only; --fix installs missing optional tools)',
+    )
     .option('--json', 'machine-readable output')
+    .option(
+      '--fix',
+      'install the missing optional system tools via apt-get (Debian/Ubuntu, root only)',
+    )
     .action(
-      action(async (opts: { json?: boolean }) => {
+      action(async (opts: { json?: boolean; fix?: boolean }) => {
         const cwd = process.cwd();
         const root = await findProjectRoot(cwd);
         const checks: Check[] = [];
@@ -225,13 +377,7 @@ export function registerDoctorCommand(program: Command): void {
                 .join(', ')
             : 'no docker/podman on PATH (needed for isolated experiments in Phase 4+)',
         });
-        checks.push({
-          level: env.gpu.nvidiaSmi.available ? 'ok' : 'info',
-          name: 'gpu',
-          detail: env.gpu.nvidiaSmi.available
-            ? `${env.gpu.devices.length} device(s)${env.gpu.cudaVersion ? `, CUDA ${env.gpu.cudaVersion}` : ''}: ${env.gpu.devices.join('; ')}`
-            : 'nvidia-smi not found (no GPU visible — not needed until a GPU experiment is approved)',
-        });
+        checks.push(gpuCheck(env));
         if (env.disk.freeBytes !== null) {
           const critical = env.disk.freeBytes < 200 * 1024 * 1024;
           checks.push({
@@ -242,47 +388,10 @@ export function registerDoctorCommand(program: Command): void {
         } else {
           checks.push({ level: 'warn', name: 'disk', detail: 'could not stat filesystem' });
         }
-        // LaTeX is required for `paper compile`; without it the paper pipeline
-        // stops at compile with a blocker naming the missing binary.
-        const { execSync } = await import('node:child_process');
-        const hasLatex = (() => {
-          try {
-            execSync(
-              process.platform === 'win32' ? 'where pdflatex' : 'which pdflatex',
-              { stdio: 'pipe', timeout: 3000 },
-            );
-            return true;
-          } catch { return false; }
-        })();
-        checks.push({
-          level: hasLatex ? 'ok' : 'warn',
-          name: 'latex',
-          detail: hasLatex
-            ? 'pdflatex available (needed by paper compile)'
-            : 'pdflatex not found — install TeX Live (https://tug.org/texlive/) for `ideaseek paper compile`',
-        });
-        // SVG→PDF converter: `paper diagram` produces SVG, and graphicx cannot
-        // include SVG without a converter. Windows `convert` is the disk utility,
-        // not ImageMagick — do not trust it.
-        const hasSvgConverter = (() => {
-          for (const bin of ['inkscape', 'rsvg-convert']) {
-            try {
-              execSync(
-                process.platform === 'win32' ? `where ${bin}` : `which ${bin}`,
-                { stdio: 'pipe', timeout: 3000 },
-              );
-              return true;
-            } catch { /* try next */ }
-          }
-          return false;
-        })();
-        checks.push({
-          level: hasSvgConverter ? 'ok' : 'info',
-          name: 'svg-converter',
-          detail: hasSvgConverter
-            ? 'SVG→PDF converter available (inkscape or rsvg-convert)'
-            : 'no SVG→PDF converter — `paper diagram` SVGs will be skipped by `paper compile --place-figures` (install Inkscape: https://inkscape.org/)',
-        });
+        // LaTeX / pdftoppm / SVG converter: optional tooling whose absence
+        // surfaces later as a compile or visual blocker. Each row names the
+        // binary and the package that provides it.
+        checks.push(...(await collectToolChecks()));
         const apiKeySet = Boolean(process.env.DEEPSEEK_API_KEY);
         checks.push({
           level: apiKeySet ? 'ok' : 'info',
@@ -312,6 +421,47 @@ export function registerDoctorCommand(program: Command): void {
           });
         }
 
+        // `--fix` is opt-in and only ever adds packages apt can provide: the
+        // plan is shown first, nothing runs without root, and the tool rows
+        // are re-probed afterwards so the report shows post-install truth.
+        const fixNotes: string[] = [];
+        if (opts.fix) {
+          const plan = aptInstallPlan(checks);
+          if (!plan) {
+            fixNotes.push('nothing to install — optional tools already present');
+          } else {
+            const command = `apt-get install -y --no-install-recommends ${plan.packages.join(' ')}`;
+            const apt = await probeCommand('apt-get', ['--version']);
+            const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+            if (!apt.available) {
+              fixNotes.push(`apt-get not available — install manually: ${command}`);
+            } else if (!isRoot) {
+              fixNotes.push(`not root — run: sudo ${command}`);
+            } else {
+              fixNotes.push(`running: ${command}`);
+              const { runProcess } = await import('../core/proc.js');
+              const result = await runProcess(
+                'apt-get',
+                ['install', '-y', '--no-install-recommends', ...plan.packages],
+                { timeoutMs: 900_000, env: { ...process.env, DEBIAN_FRONTEND: 'noninteractive' } },
+              );
+              if (result.code === 0 && !result.timedOut && !result.canceled) {
+                fixNotes.push(`installed: ${plan.packages.join(', ')}`);
+                for (const check of await collectToolChecks()) {
+                  const at = checks.findIndex((existing) => existing.name === check.name);
+                  if (at >= 0) checks[at] = check;
+                  else checks.push(check);
+                }
+              } else {
+                const tail = `${result.stderr}${result.stdout}`.trim().slice(-300);
+                fixNotes.push(
+                  `apt-get install failed (exit ${result.code ?? 'timeout'})${tail ? ` — ${tail}` : ''}`,
+                );
+              }
+            }
+          }
+        }
+
         const errors = checks.filter((check) => check.level === 'error');
         const exitCode = errors.length === 0 ? 0 : 2;
 
@@ -321,6 +471,7 @@ export function registerDoctorCommand(program: Command): void {
               root,
               environment: env,
               checks,
+              fix: fixNotes,
               ok: errors.length === 0,
               exitCode,
             }),
@@ -332,6 +483,7 @@ export function registerDoctorCommand(program: Command): void {
         for (const check of checks) {
           process.stdout.write(`  ${MARK[check.level]} ${check.name.padEnd(14)} ${check.detail}\n`);
         }
+        for (const note of fixNotes) process.stdout.write(`  fix: ${note}\n`);
         const summary = `ok=${checks.filter((c) => c.level === 'ok').length} warn=${checks.filter((c) => c.level === 'warn').length} error=${errors.length}`;
         process.stdout.write(`  ${summary}\n`);
         if (errors.length > 0) {
