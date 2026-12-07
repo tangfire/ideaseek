@@ -23,8 +23,9 @@ async (page) => {
       writes.push({ method: 'POST', kind: 'create', body: request.postDataJSON() });
       await new Promise((resolve) => { releaseCreate = resolve; });
       const sent = request.postDataJSON();
-      if (creatingReply === 'created') projects.push(base(`created-${projects.length}`, sent.name, 'created'));
-      body = { ok: true, cloud_executed: creatingReply === 'created' };
+      const newId = `created-${projects.length}`;
+      if (creatingReply === 'created') projects.push(base(newId, sent.name, 'created'));
+      body = { ok: true, cloud_executed: creatingReply === 'created', project_external_id: creatingReply === 'created' ? newId : undefined };
     } else if (url.pathname.endsWith('/restore')) {
       const project = projects.find((p) => url.pathname.endsWith(`/projects/${p.external_id}/restore`));
       check(project && request.method() === 'POST', '恢复目标错误');
@@ -59,7 +60,7 @@ async (page) => {
   await filter.selectOption({ label: '全部' });
   await page.getByRole('link', { name: '运行项目', exact: true }).focus();
   await page.keyboard.press('Enter');
-  await page.waitForURL('**/#/p/active-project');
+  await page.waitForFunction(() => location.hash === '#/p/active-project'); // Enter 后 hash 同步落位，waitForURL 会错过已发生的同文档导航
   await page.locator('.main-content').getByRole('link', { name: '← 项目列表', exact: true }).click();
   await page.getByRole('link', { name: '运行项目', exact: true }).waitFor();
   const target = () => page.locator('tr').filter({ has: page.getByRole('link', { name: '运行项目', exact: true }) });
@@ -106,6 +107,13 @@ async (page) => {
   await page.getByRole('link', { name: '新创建的项目', exact: true }).waitFor();
   check(await page.getByRole('region', { name: '创建项目', exact: true }).count() === 0, '创建成功后表单未收起');
   check(await page.getByRole('button', { name: '新建项目', exact: true }).evaluate((el) => document.activeElement === el), '创建完成后焦点丢失');
+  // 走查修复：notice 带「打开项目」直达——点它落到新项目页，再返回列表继续。
+  const openCreated = page.getByRole('button', { name: '打开项目', exact: true });
+  await openCreated.waitFor();
+  await openCreated.click();
+  await page.waitForURL('**/p/created-8');
+  await page.goBack();
+  await page.getByRole('link', { name: '新创建的项目', exact: true }).waitFor();
   creatingReply = 'pending';
   await page.getByRole('button', { name: '新建项目', exact: true }).click();
   await page.getByLabel('项目名称', { exact: true }).fill('尚在创建的项目');
