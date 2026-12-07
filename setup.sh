@@ -106,6 +106,48 @@ else
   exit 1
 fi
 
+# 环境预检：磁盘是硬地板（容量准入 <5GiB 暂停实验、装不下 <500MB 直接拦），
+# GPU/内存只报告不拦截——CPU-only 机器是合法配置，网络分支在无 curl 时跳过。
+preflight_env() {
+  local avail_kb mem_kb gpu_line
+  avail_kb="$(df -Pk . 2>/dev/null | awk 'NR==2 {print $4}' || true)"
+  case "${avail_kb:-}" in '' | *[!0-9]*) avail_kb=0 ;; esac
+  if [ "$avail_kb" -lt 512000 ]; then
+    fail "disk: ${avail_kb} KB free (<500MB) — free some space and rerun"
+    exit 1
+  fi
+  if [ "$avail_kb" -lt 5242880 ]; then
+    warn "disk: $((avail_kb / 1024 / 1024)) GiB free (<5GiB) — experiment admission pauses below 5GiB"
+  else
+    info "disk: $((avail_kb / 1024 / 1024)) GiB free"
+  fi
+  if command -v nvidia-smi >/dev/null 2>&1; then
+    gpu_line="$(nvidia-smi -L 2>/dev/null | head -1 || true)"
+    info "gpu: ${gpu_line:-nvidia-smi present}"
+  else
+    info "gpu: none detected (CPU-only runs; experiments will be slower)"
+  fi
+  mem_kb="$(awk '/MemAvailable/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+  case "${mem_kb:-}" in '' | *[!0-9]*) mem_kb=0 ;; esac
+  if [ "$mem_kb" -gt 0 ]; then
+    if [ "$mem_kb" -lt 4194304 ]; then
+      warn "mem: $((mem_kb / 1024)) MiB available (<4GiB)"
+    else
+      info "mem: $((mem_kb / 1024 / 1024)) GiB available"
+    fi
+  fi
+  if command -v curl >/dev/null 2>&1; then
+    if curl -fsI --max-time 10 "$IDEASEEK_NPM_REGISTRY" >/dev/null 2>&1; then
+      info "net: $IDEASEEK_NPM_REGISTRY reachable"
+    else
+      warn "net: $IDEASEEK_NPM_REGISTRY unreachable — pnpm bootstrap will try mirrors"
+    fi
+  fi
+}
+phase "preflight"
+step "Environment preflight"
+preflight_env
+
 # Node.js — a bare host must not be a dead end: bootstrap >= 24.9 when
 # missing or too old (Linux/macOS; the tarball layout matches nodejs.org).
 NODE_REQUIRED_MAJOR=24
