@@ -262,9 +262,16 @@ export async function collectPaperPlanSnapshot(root: string): Promise<PaperPlanS
       for (const entry of entries) {
         if (!entry.isDirectory()) continue;
         const ideaDir = join(root, 'ideas', entry.name);
+        // persistAnalysis writes under ideas/<id>/experiments/, so reading the
+        // workspace root found no analysis file at every snapshot: the model
+        // was told the ideas were `unanalyzed` while analysis.json already said
+        // rejected, and the claim gate read the same null.
+        const analysisDir = join(ideaDir, 'experiments');
         let versions: string[] = [];
         try {
-          versions = (await readdir(ideaDir)).filter((name) => /^analysis-v\d+\.json$/.test(name));
+          versions = (await readdir(analysisDir)).filter((name) =>
+            /^analysis-v\d+\.json$/.test(name),
+          );
         } catch {
           continue;
         }
@@ -273,7 +280,7 @@ export async function collectPaperPlanSnapshot(root: string): Promise<PaperPlanS
         let verdict: string | null = null;
         if (latest) {
           try {
-            const parsed = JSON.parse(await readFile(join(ideaDir, latest), 'utf8')) as {
+            const parsed = JSON.parse(await readFile(join(analysisDir, latest), 'utf8')) as {
               verdict?: unknown;
             };
             verdict = typeof parsed.verdict === 'string' ? parsed.verdict : null;

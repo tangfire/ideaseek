@@ -110,13 +110,17 @@ export async function collectConsolidationContext(root: string): Promise<Consoli
     sources.add(`idea:${ideaId}`);
     const parts: string[] = [];
     try {
-      const files = (await readdir(join(ideasDir, ideaId))).filter((name) =>
+      // persistAnalysis writes under ideas/<id>/experiments/ — reading the
+      // workspace root found no analysis file, so consolidation never saw a
+      // failure opinion that was on disk.
+      const analysisDir = join(ideasDir, ideaId, 'experiments');
+      const files = (await readdir(analysisDir)).filter((name) =>
         /^analysis-v\d+\.json$/.test(name),
       );
       files.sort();
       const latest = files[files.length - 1];
       if (latest) {
-        const analysis = JSON.parse(await readFile(join(ideasDir, ideaId, latest), 'utf8')) as {
+        const analysis = JSON.parse(await readFile(join(analysisDir, latest), 'utf8')) as {
           verdict?: unknown;
           failureClass?: unknown;
         };

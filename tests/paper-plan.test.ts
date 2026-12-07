@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { cp, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -8,6 +8,7 @@ import {
   PAPER_PLAN_OUTPUT_CONTRACT,
   PAPER_PLAN_SCHEMA,
   buildPaperPlanRequest,
+  collectPaperPlanSnapshot,
   validatePaperPlan,
   type PaperPlanSnapshot,
 } from '../src/paper/plan.js';
@@ -254,6 +255,24 @@ function runCli(
 function planFile(dir: string): string {
   return join(dir, 'reports', 'paper', 'plan.json');
 }
+
+describe('collectPaperPlanSnapshot', () => {
+  it('reads verdicts from ideas/<id>/experiments/, where persistAnalysis writes them', async () => {
+    // persistAnalysis stores analysis under experiments/; reading the workspace
+    // root yielded verdict=null for every idea, so the model was told the ideas
+    // were unanalyzed while analysis.json already said rejected.
+    const dir = await makeProjectDir();
+    const ideaDir = join(dir, 'ideas', 'alpha');
+    await mkdir(join(ideaDir, 'experiments'), { recursive: true });
+    await writeFile(
+      join(ideaDir, 'experiments', 'analysis-v1.json'),
+      JSON.stringify({ ideaId: 'alpha', verdict: 'rejected', failureClass: 'effect-insufficient' }),
+    );
+
+    const snapshot = await collectPaperPlanSnapshot(dir);
+    expect(snapshot.ideas).toContainEqual({ ideaId: 'alpha', verdict: 'rejected' });
+  }, 60_000);
+});
 
 describe('ideaseek paper plan (e2e, fake harness)', () => {
   it('writes a contract-valid plan bound to the persisted snapshot, then reuses it', async () => {
