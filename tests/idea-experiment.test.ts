@@ -461,3 +461,47 @@ describe('terminal-state experiment refusal', () => {
     ).rejects.toThrow(/restarts at PROPOSED/);
   });
 });
+
+describe('preflightExperimentCommand', () => {
+  it('fails with environment when the interpreter cannot start', async () => {
+    const { preflightExperimentCommand } = await import('../src/idea/experiment.js');
+    const dir = await mkdtemp(join(tmpdir(), 'ideaseek-preflight-'));
+    const failure = await preflightExperimentCommand(
+      ['ideaseek-no-such-python-xyz', 'src/train.py'],
+      dir,
+      {},
+    );
+    expect(failure?.category).toBe('environment');
+    expect(failure?.summary).toContain('ideaseek-no-such-python-xyz');
+  });
+
+  it('fails with code when the entry file is missing', async () => {
+    const { preflightExperimentCommand } = await import('../src/idea/experiment.js');
+    const dir = await mkdtemp(join(tmpdir(), 'ideaseek-preflight-'));
+    const failure = await preflightExperimentCommand(
+      [process.execPath, 'src/definitely_missing_entry.py'],
+      dir,
+      {},
+    );
+    expect(failure?.category).toBe('code');
+    expect(failure?.summary).toContain('definitely_missing_entry.py');
+  });
+
+  it('fails with data when the configured data path is missing', async () => {
+    const { preflightExperimentCommand } = await import('../src/idea/experiment.js');
+    const dir = await mkdtemp(join(tmpdir(), 'ideaseek-preflight-'));
+    const failure = await preflightExperimentCommand([process.execPath, '--version'], dir, {
+      IDEASEEK_DATA_PATH: join(dir, 'missing.parquet'),
+    });
+    expect(failure?.category).toBe('data');
+    expect(failure?.summary).toContain('missing.parquet');
+  });
+
+  it('passes when the interpreter runs and no inputs are missing', async () => {
+    const { preflightExperimentCommand } = await import('../src/idea/experiment.js');
+    const dir = await mkdtemp(join(tmpdir(), 'ideaseek-preflight-'));
+    await expect(
+      preflightExperimentCommand([process.execPath, '--version'], dir, {}),
+    ).resolves.toBeNull();
+  });
+});

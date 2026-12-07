@@ -533,6 +533,57 @@ export interface ExecuteSpecRunOptions {
   env?: Record<string, string>;
 }
 
+export interface PreflightFailure {
+  category: 'environment' | 'code' | 'data';
+  summary: string;
+}
+
+/**
+ * Mechanical checks before the entry is spawned: the interpreter must
+ * actually run, a path-like entry must exist, and a configured data path
+ * must exist. Without this a missing python or parquet burns the attempt
+ * budget mid-run and the failure surfaces as a misleading `unknown` — this
+ * fails fast with the exact missing input instead.
+ */
+export async function preflightExperimentCommand(
+  command: string[],
+  cwd: string,
+  env: Record<string, string>,
+): Promise<PreflightFailure | null> {
+  const { existsSync } = await import('node:fs');
+  const [interpreter, entry] = command;
+  if (!interpreter) return { category: 'environment', summary: 'empty command' };
+  try {
+    const probe = await runRepairCommand([interpreter, '--version'], cwd, 10_000, env);
+    if (probe.exitCode !== 0 || probe.timedOut) {
+      const lastLine = probe.out.trim().split('\n').filter(Boolean).slice(-1)[0] ?? '';
+      return {
+        category: 'environment',
+        summary:
+          `interpreter '${interpreter}' does not run ` +
+          `(exit ${probe.exitCode}${probe.timedOut ? ', timed out' : ''})` +
+          (lastLine ? `: ${lastLine.slice(0, 200)}` : ''),
+      };
+    }
+  } catch (error) {
+    return {
+      category: 'environment',
+      summary: `interpreter '${interpreter}' cannot start: ${String((error as Error).message).slice(0, 200)}`,
+    };
+  }
+  if (entry && (/[\\/]/.test(entry) || /\.(py|sh|ts|js)$/.test(entry))) {
+    const entryPath = join(cwd, entry);
+    if (!existsSync(entryPath)) {
+      return { category: 'code', summary: `entry file not found: ${entryPath}` };
+    }
+  }
+  const dataPath = env.IDEASEEK_DATA_PATH;
+  if (dataPath && !existsSync(dataPath)) {
+    return { category: 'data', summary: `IDEASEEK_DATA_PATH does not exist: ${dataPath}` };
+  }
+  return null;
+}
+
 export async function executeSpecRun(
   projectRoot: string,
   logTag: string,
@@ -587,17 +638,27 @@ export async function executeSpecRun(
       }
     : undefined;
   const { configuredDataPathEnv } = await import('../experiment/run-env.js');
-  const run = await runRepairCommand(
-    command,
-    opts.cwd ?? workspace,
-    timeoutMs,
-    {
-      ...(await mergeRunEnv(projectRoot)),
-      ...(await configuredDataPathEnv(projectRoot, workspace)),
-      ...(opts.env ?? {}),
-    },
-    onOutput,
-  );
+  const runEnv = {
+    ...(await mergeRunEnv(projectRoot)),
+    ...(await configuredDataPathEnv(projectRoot, workspace)),
+    ...(opts.env ?? {}),
+  };
+  const runCwd = opts.cwd ?? workspace;
+  const preflight = await preflightExperimentCommand(command, runCwd, runEnv);
+  if (preflight) {
+    const logName = `idea-${logTag}.log`;
+    const preflightOut = `preflight failed before spawn: ${preflight.summary}`;
+    await writeRepairLog(projectRoot, logName, command, 1, preflightOut);
+    return {
+      succeeded: false,
+      metrics: [],
+      failure: { category: preflight.category, summary: preflight.summary },
+      startedAt,
+      finishedAt: Date.now(),
+      logRef: `.research/logs/${logName}`,
+    };
+  }
+  const run = await runRepairCommand(command, runCwd, timeoutMs, runEnv, onOutput);
   const logName = `idea-${logTag}.log`;
   await writeRepairLog(projectRoot, logName, command, run.exitCode, run.out);
   const logRef = `.research/logs/${logName}`;
