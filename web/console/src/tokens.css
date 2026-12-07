@@ -207,7 +207,7 @@ body {
 .queue-item-detail {
   display: block;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   margin-top: 2px;
 }
 
@@ -351,7 +351,7 @@ main {
 
 .output-panel-count,
 .output-panel-note {
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .output-panel-link {
@@ -472,6 +472,36 @@ main {
   gap: 8px;
 }
 
+/* 走查修复：文件树内上传入口（原先是"上传后出现在这里"的死胡同）。
+   表单在220px 栏内瘦身，任何子元素不许撑破宽度。 */
+.file-tree-upload {
+  margin-bottom: 8px;
+}
+
+.file-tree-upload summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 4px 0;
+}
+
+.file-tree-upload summary:hover {
+  color: var(--text);
+}
+
+.file-tree-upload .panel {
+  padding: 8px;
+  margin-top: 6px;
+}
+
+.file-tree-upload .panel *,
+.file-tree-upload input,
+.file-tree-upload select,
+.file-tree-upload button {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
 .file-tree details {
   margin: 2px 0;
 }
@@ -480,7 +510,7 @@ main {
   cursor: pointer;
   color: var(--text);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13px;
   padding: 3px 4px;
   border-radius: 4px;
 }
@@ -612,6 +642,16 @@ button.danger:hover,
   font-family: var(--mono);
   font-size: 13px;
   background: var(--panel);
+}
+
+/* 可点的 chip（首跑凭据预告跳设置页）。 */
+button.status-chip {
+  cursor: pointer;
+}
+
+button.status-chip:focus-visible {
+  outline: 2px solid var(--active);
+  outline-offset: 2px;
 }
 
 .status-chip[data-state='ok'] {
@@ -1610,7 +1650,7 @@ kbd {
 
 .sidebar-kbd-hint {
   padding: 8px 16px;
-  font-size: 12px;
+  font-size: 13px;
   border-top: 1px solid var(--line);
   margin-top: 8px;
 }

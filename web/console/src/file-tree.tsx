@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { requestJson } from './api';
-import type { FilesView } from './files';
+import { FileUpload, type FilesView } from './files';
 
 /**
  * notebook 式左侧文件树（P1 布局改造第一刀，终端面板后置）：
@@ -9,8 +9,12 @@ import type { FilesView } from './files';
  *
  * 数据来自 `/views/files`；该端点未部署时如实显示错误（与文件清单
  * 同一语义），不编造空树冒充"没有文件"。
+ *
+ * 走查修复：树里原本写着"上传后出现在这里"却没有入口（死胡同）——
+ * writable 时标题行给上传开关，表单就地展开；上传成功后 FileUpload
+ * 自行 invalidate 同一查询 key，树自动刷新。
  */
-export function FileTree({ projectId }: { projectId: string }) {
+export function FileTree({ projectId, writable = false }: { projectId: string; writable?: boolean }) {
   const query = useQuery({
     queryKey: ['files', projectId],
     queryFn: ({ signal }) =>
@@ -39,6 +43,12 @@ export function FileTree({ projectId }: { projectId: string }) {
         文件
         {query.data ? <span className="muted">（{files.length}）</span> : null}
       </div>
+      {writable ? (
+        <details className="file-tree-upload">
+          <summary>上传文件</summary>
+          <FileUpload projectId={projectId} />
+        </details>
+      ) : null}
       {query.isPending ? (
         <p className="muted">正在读取文件…</p>
       ) : query.error ? (

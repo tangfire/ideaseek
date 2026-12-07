@@ -82,3 +82,22 @@ describe('文件树（notebook 左栏）', () => {
     expect(html).toContain('仅显示最新 100 条');
   });
 });
+
+describe('树内上传入口（走查修复）', () => {
+  it('writable 渲染上传开关，非 writable 不渲染', () => {
+    const withWrite = render(<FileTree projectId="prj-1" writable />, FILES);
+    expect(withWrite).toContain('上传文件');
+    expect(withWrite).toContain('class="file-tree-upload"');
+
+    const readOnly = render(<FileTree projectId="prj-1" />, FILES);
+    expect(readOnly).not.toContain('file-tree-upload');
+    // 只读仍显示空态/树，只是没有入口
+    expect(readOnly).toContain('survey.pdf');
+  });
+
+  it('writable 且无文件：空态与上传入口并存', () => {
+    const html = render(<FileTree projectId="prj-1" writable />, { ...FILES, files: [] });
+    expect(html).toContain('尚无文件');
+    expect(html).toContain('上传文件');
+  });
+});

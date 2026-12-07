@@ -49,6 +49,24 @@ async (page) => {
     } else if (url.pathname.endsWith('/app/step')) {
       stepRequests += 1;
       throw new Error('查看详情不应推进工作流');
+    } else if (url.pathname.endsWith('/views/llm-config')) {
+      body = { ok: true, configured: true, provider: null, base_url: null, model: null, validated_at: null };
+        } else if (url.pathname.endsWith('/views/llm-config')) {
+      body = { ok: true, configured: true, provider: null, base_url: null, model: null, validated_at: null };
+    } else if (url.pathname.endsWith('/views/index')) {
+      body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [] };
+        } else if (url.pathname.endsWith('/views/llm-config')) {
+      body = { ok: true, configured: true, provider: null, base_url: null, model: null, validated_at: null };
+    } else if (url.pathname.endsWith('/views/approvals')) {
+      body = { ok: true, approvals: [] };
+        } else if (url.pathname.endsWith('/views/llm-config')) {
+      body = { ok: true, configured: true, provider: null, base_url: null, model: null, validated_at: null };
+    } else if (url.pathname.endsWith('/views/files')) {
+      body = { ok: true, capability: { max_file_bytes: 7340032, storage_backend: 'qoder_storage' }, files: [], truncated: false };
+        } else if (url.pathname.endsWith('/views/llm-config')) {
+      body = { ok: true, configured: true, provider: null, base_url: null, model: null, validated_at: null };
+    } else if (url.pathname.endsWith('/views/commands')) {
+      body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projection_level: 'full', writable: true, commands: [], provisioning: [] };
     } else {
       throw new Error(`未声明的测试请求：${url.pathname}`);
     }
@@ -58,6 +76,13 @@ async (page) => {
   await page.clock.install();
   await page.goto('http://127.0.0.1:5174/#/p/details-one');
   const stageButton = (name) => page.getByRole('button', { name, exact: true });
+  // P1 分组：全通过的组默认折叠——先展开全部组头再等阶段按钮。
+  await page.locator('.flow-group-toggle').first().waitFor({ timeout: 15000 });
+  for (let i = 0; i < 4; i += 1) {
+    const collapsed = page.locator('.flow-group-toggle[aria-expanded="false"]');
+    if ((await collapsed.count()) === 0) break;
+    await collapsed.first().click();
+  }
   await stageButton('4. 论文分析').waitFor();
   check(calls.length === 0, '未选择阶段就读取了所有任务详情');
   check(await page.locator('.flow-step').count() === 15, '并非每个阶段都有查看入口');
@@ -71,10 +96,12 @@ async (page) => {
   check(calls.at(-1).stage === 'PAPER_ANALYSIS' && calls.at(-1).external_run_id === 'detail-run-one', '请求未指定阶段或运行');
   await region.screenshot({ path: 'output/playwright/stage-detail-wide.png', timeout: 6000 });
 
+  await page.keyboard.press('Escape'); // 关上一个抽屉，否则遮罩挡住下一次点击
   await stageButton('1. 初始化').click();
   await page.getByText('此阶段尚无任务记录；部分阶段仅检查进入条件，不创建独立任务。', { exact: true }).waitFor();
   check(await page.getByText('保存的论文分析结果', { exact: true }).count() === 0, '切换阶段保留了旧阶段产出');
 
+  await page.keyboard.press('Escape'); // 关上一个抽屉，否则遮罩挡住下一次点击
   await stageButton('5. 数据准备').click();
   region = page.getByRole('region', { name: '数据准备 · 阶段详情', exact: true });
   await region.getByRole('alert').waitFor();
@@ -84,6 +111,7 @@ async (page) => {
   await region.getByText('计划数据集', { exact: true }).waitFor();
   await region.getByText('未记录可展示的任务输入。', { exact: true }).waitFor();
 
+  await page.keyboard.press('Escape'); // 关上一个抽屉，否则遮罩挡住下一次点击
   await stageButton('13. 实验执行').click();
   region = page.getByRole('region', { name: '实验执行 · 阶段详情', exact: true });
   await region.getByText('此任务仅演示流程，不提供科研指标或有效性结论。', { exact: true }).waitFor();
@@ -100,13 +128,16 @@ async (page) => {
   });
   check(fits, '320px 下详情内容超出可用区域');
   await region.screenshot({ path: 'output/playwright/stage-detail-narrow.png', timeout: 6000 });
-  await stageButton('4. 论文分析').click();
-  check(await page.locator('#stage-detail').count() === 0, '再次点击未收起详情');
+  // 抽屉遮罩让「再点一次按钮收起」不可达——收起语义由 Esc 承担（P1 抽屉化）。
+  await page.keyboard.press('Escape');
+  check(await page.locator('#stage-detail').count() === 0, 'Esc 未收起详情');
 
   holdPaper = true;
+  await page.keyboard.press('Escape'); // 关上一个抽屉，否则遮罩挡住下一次点击
   await stageButton('4. 论文分析').click();
   await page.getByRole('status').filter({ hasText: '正在读取任务记录' }).waitFor();
   check(typeof releasePaper === 'function', '慢请求未被捕获');
+  await page.keyboard.press('Escape'); // 关上一个抽屉，否则遮罩挡住下一次点击
   await stageButton('1. 初始化').click();
   await page.getByText('此阶段尚无任务记录；部分阶段仅检查进入条件，不创建独立任务。', { exact: true }).waitFor();
   releasePaper();
@@ -116,6 +147,7 @@ async (page) => {
   runId = 'detail-run-two';
   await page.clock.runFor(61_000);
   await page.waitForFunction(() => document.querySelector('#stage-detail') === null);
+  await page.keyboard.press('Escape'); // 关上一个抽屉，否则遮罩挡住下一次点击
   await stageButton('4. 论文分析').click();
   await page.getByText('保存的论文分析结果', { exact: true }).waitFor();
   check(calls.at(-1).external_run_id === 'detail-run-two', '新运行读到了旧运行的详情');
@@ -128,6 +160,7 @@ async (page) => {
   await page.evaluate(() => { location.hash = '#/p/details-two'; });
   await page.getByRole('heading', { name: '详情 details-two', exact: true }).waitFor();
   check(await page.locator('#stage-detail').count() === 0, '切换项目未关闭旧详情');
+  await page.keyboard.press('Escape'); // 关上一个抽屉，否则遮罩挡住下一次点击
   await stageButton('4. 论文分析').click();
   await page.getByText('保存的论文分析结果', { exact: true }).waitFor();
   check(calls.at(-1).external_id === 'details-two', '切换项目后查询了旧项目');

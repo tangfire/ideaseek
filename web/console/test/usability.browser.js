@@ -15,9 +15,12 @@ async (page) => {
     let body;
     if (url.pathname.endsWith('/auth/me')) body = { ok: true, username: 'reviewer', owner_id: 'owner-review' };
     else if (url.pathname.endsWith('/views/project')) body = projectView(url.searchParams.get('external_id'));
-    else if (url.pathname.endsWith('/views/index')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [] };
-    else if (url.pathname.endsWith('/views/commands')) body = { ok: true, commands: [], provisioning: [], audit: [] };
     else if (url.pathname.endsWith('/live')) body = { frames: [] };
+    else if (url.pathname.endsWith('/views/index')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [] };
+    else if (url.pathname.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
+    else if (url.pathname.endsWith('/views/files')) body = { ok: true, capability: { max_file_bytes: 7340032, storage_backend: 'qoder_storage' }, files: [], truncated: false };
+    else if (url.pathname.endsWith('/views/commands')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projection_level: 'full', writable: true, commands: [], provisioning: [] };
+    else if (url.pathname.endsWith('/views/llm-config')) body = { ok: true, configured: true, provider: null, base_url: null, model: null, validated_at: null };
     else throw new Error(`未声明的请求：${url.pathname}`);
     check(route.request().method() === 'GET', '不应写入真实服务');
     await route.fulfill({ json: body });

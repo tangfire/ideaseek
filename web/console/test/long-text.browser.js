@@ -31,13 +31,19 @@ async (page) => {
         input: [{ label: '论文正文', value: `${'<script>纯文本</script>'.repeat(90)}已返回正文末尾`, truncated: true }],
         output: [{ label: '说明', value: [{ 备注: '一\n二\n三\n四-多行末尾' }], truncated: false }] }] };
     else if (url.pathname.endsWith('/views/materials')) body = { ok: true, materials: [], truncated: false };
+    else if (url.pathname.endsWith('/views/index')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [] };
+    else if (url.pathname.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
     else if (url.pathname.endsWith('/views/files')) body = { ok: true, capability: { max_file_bytes: 7340032, storage_backend: 'qoder_storage' }, files: [], truncated: false };
+    else if (url.pathname.endsWith('/views/commands')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projection_level: 'full', writable: true, commands: [], provisioning: [] };
+    else if (url.pathname.endsWith('/views/llm-config')) body = { ok: true, configured: true, provider: null, base_url: null, model: null, validated_at: null };
     else throw new Error(`展开文本不应调用其他接口：${url.pathname}`);
     requests++;
     await route.fulfill({ json: body });
   });
   await page.routeWebSocket('**/functions/v1/app/live**', () => {});
   await page.goto('http://127.0.0.1:5174/#/p/text-one');
+  // P0 起产出链/实验卡在「材料与成果」页签。
+  await page.getByRole('tab', { name: '材料与成果', exact: true }).click();
   await page.getByRole('heading', { name: '产出链', exact: true }).waitFor();
   const paperCard = page.locator('#output-paper-paper-long');
   const ideaCard = page.locator('#output-idea-idea-long');

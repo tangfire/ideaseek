@@ -40,7 +40,13 @@ async (page) => {
       if (delayed) { delayed = false; await new Promise((resolve) => { releaseOld = resolve; }); }
       if (error) { await route.fulfill({ status: 503, json: { private_error: 'private-error-sentinel' } }); return; }
       body = resources(url.searchParams.get('external_run_id'));
-    } else throw new Error(`材料查看不应触发其他请求：${url.pathname}`);
+    } else if (url.pathname.endsWith('/views/llm-config')) {
+      body = { ok: true, configured: true, provider: null, base_url: null, model: null, validated_at: null };
+    }
+      else if (url.pathname.endsWith('/views/index')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [] };
+      else if (url.pathname.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
+      else if (url.pathname.endsWith('/views/commands')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projection_level: 'full', writable: true, commands: [], provisioning: [] };
+    else throw new Error(`材料查看不应触发其他请求：${url.pathname}`);
     await route.fulfill({ json: body });
   });
   await page.routeWebSocket('**/functions/v1/app/live**', () => {});
@@ -50,7 +56,7 @@ async (page) => {
   check(resourceRequests === 0, '概览提前读取材料正文');
   await tab.click();
   const panel = page.getByRole('region', { name: '材料与成果', exact: true });
-  await panel.getByText('尚缺论文正文或摘要', { exact: true }).waitFor();
+  await panel.getByText('尚缺论文正文或摘要', { exact: true }).first().waitFor();
   check(resourceRequests > 0, '材料没有按需读取');
   await panel.getByText('此处每类最多展示最新 100 条记录，数量不代表运行总量。', { exact: true }).waitFor();
   check((await panel.innerText()).includes('PDF、TXT、CSV、JSON；存放于 papers/、datasets/ 或 reports/ 下。'), '没有说明上传范围');
@@ -102,7 +108,7 @@ async (page) => {
   check(resourceRequests === failedCount, '失败后仍在立即重试');
   error = false;
   await panel.getByRole('button', { name: '刷新材料与成果', exact: true }).click();
-  await panel.getByText('尚缺论文正文或摘要', { exact: true }).waitFor();
+  await panel.getByText('尚缺论文正文或摘要', { exact: true }).first().waitFor();
   delayed = true;
   await panel.getByRole('button', { name: '刷新材料与成果', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.resources')?.getAttribute('aria-busy') === 'true');

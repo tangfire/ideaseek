@@ -451,3 +451,37 @@ describe('阶段详情抽屉（P1）', () => {
     expect(resolveStageParam(null)).toBeNull();
   });
 });
+
+describe('首跑凭据预告（走查修复）', () => {
+  const view = {
+    stages: [{ stage: 'INIT', state: 'passed', stage_known: true, gate_note: null, blocker_code: null }],
+  } as unknown as ProjectView;
+  const base = {
+    view,
+    canWrite: true,
+    transport: 'websocket' as const,
+    projectId: 'p1',
+    onProgress: () => undefined,
+  };
+  const latest = { external_run_id: 'r1', phase_tag: 'INIT', stage_known: true, started_at: null, finished_at: null, status: 'created' };
+
+  it('确认未配置才提示，且带跳设置动作', () => {
+    const html = renderToStaticMarkup(
+      <RunControlBar {...base} latest={latest} llmConfigured={false} onOpenSettings={() => undefined} />,
+    );
+    expect(html).toContain('模型凭据未配置');
+    expect(html).toContain('去配置');
+    expect(html).toContain('button'); // 可点 chip
+  });
+
+  it('已配置 / 加载中（undefined）/ 完成态都不提示', () => {
+    const configured = renderToStaticMarkup(<RunControlBar {...base} latest={latest} llmConfigured />);
+    expect(configured).not.toContain('模型凭据未配置');
+    const unknown = renderToStaticMarkup(<RunControlBar {...base} latest={latest} />);
+    expect(unknown).not.toContain('模型凭据未配置');
+    const done = renderToStaticMarkup(
+      <RunControlBar {...base} latest={{ ...latest, phase_tag: 'COMPLETED', status: 'succeeded' }} llmConfigured={false} />,
+    );
+    expect(done).not.toContain('模型凭据未配置');
+  });
+});

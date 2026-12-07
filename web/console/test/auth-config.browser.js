@@ -64,7 +64,11 @@ async (page) => {
     } else if (url.pathname.endsWith('/app/step')) {
       stepCalls++;
       body = { ok: true, action: 'claimed', message: '凭据已就绪，继续执行。' };
-    } else throw new Error(`配置旅程不应触发其他请求：${method} ${url.pathname}`);
+    }
+      else if (url.pathname.endsWith('/views/index')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [] };
+      else if (url.pathname.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
+      else if (url.pathname.endsWith('/views/commands')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projection_level: 'full', writable: true, commands: [], provisioning: [] };
+    else throw new Error(`配置旅程不应触发其他请求：${method} ${url.pathname}`);
     await route.fulfill({ json: body });
   });
   await page.routeWebSocket('**/functions/v1/app/live**', () => {});

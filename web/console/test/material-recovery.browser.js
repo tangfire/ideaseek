@@ -61,7 +61,13 @@ async (page) => {
       // 提示在 waitFor 轮询到之前就被自动推进的重渲染卸载（时序竞态）。
       await new Promise((resolve) => setTimeout(resolve, 300));
       body = { ok: true, action: 'claimed', message: '材料已回填，分析任务继续。' };
-    } else throw new Error(`S1 旅程不应触发其他请求：${method} ${url.pathname}`);
+    } else if (url.pathname.endsWith('/views/llm-config')) {
+      body = { ok: true, configured: true, provider: null, base_url: null, model: null, validated_at: null };
+    }
+      else if (url.pathname.endsWith('/views/index')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [] };
+      else if (url.pathname.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
+      else if (url.pathname.endsWith('/views/commands')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projection_level: 'full', writable: true, commands: [], provisioning: [] };
+    else throw new Error(`S1 旅程不应触发其他请求：${method} ${url.pathname}`);
     await route.fulfill({ json: body });
   });
   await page.routeWebSocket('**/functions/v1/app/live**', () => {});

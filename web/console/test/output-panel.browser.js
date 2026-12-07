@@ -75,6 +75,8 @@ async (page) => {
       body = { ok: true, external_run_id: 'run-p', tasks: [], artifacts: [], tasks_truncated: false, artifacts_truncated: false };
     } else if (url.pathname.endsWith('/live')) {
       body = { frames: [] };
+    } else if (url.pathname.endsWith('/views/llm-config')) {
+      body = { ok: true, configured: true, provider: null, base_url: null, model: null, validated_at: null };
     } else if (url.pathname.endsWith('/app/step')) {
       throw new Error('面板测试不应推进真实工作流');
     } else {

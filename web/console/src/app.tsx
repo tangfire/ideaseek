@@ -41,7 +41,7 @@ import { ExperimentEvidence } from './experiment-evidence';
 import { Resources } from './resources';
 import { FileTree } from './file-tree';
 import { MaterialForm } from './materials';
-import { LlmConfigForm, LlmConfigSection } from './llm-config';
+import { LlmConfigForm, LlmConfigSection, useLlmConfigStatus } from './llm-config';
 import { ExpandableText } from './expandable-text';
 import { ProjectTabs } from './project-tabs';
 import {
@@ -1401,7 +1401,7 @@ function ConsoleHome() {
   const me = useMe();
   const loggedIn = Boolean(me.data);
   // 列表筛选是视图状态：进 URL（刷新/分享保留），读写见 url-state.ts。
-  const { params: urlParams, update: updateUrl } = useUrlState();
+  const { params: urlParams, update: updateUrl, navigate } = useUrlState();
   const showArchived = urlParams.get('archived') === '1';
   const query = useQuery({
     queryKey: ['index', showArchived],
@@ -1412,6 +1412,8 @@ function ConsoleHome() {
   });
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // 新建成功后 notice 旁给「打开项目」直达（走查修复：原先只有文案，多一次点击）。
+  const [createdProjectId, setCreatedProjectId] = useState<string | null>(null);
   const createButton = useRef<HTMLButtonElement>(null);
   const filter = (urlParams.get('filter') ?? '全部') as (typeof LIST_FILTERS)[number];
   const search = urlParams.get('q') ?? '';
@@ -1460,12 +1462,27 @@ function ConsoleHome() {
           </button>
         ) : null}
       </div>
-      {notice ? <p role="status">{notice}</p> : null}
+      {notice ? (
+        <p role="status">
+          {notice}
+          {createdProjectId ? (
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ marginLeft: 12 }}
+              onClick={() => navigate(`/p/${createdProjectId}?`)}
+            >
+              打开项目
+            </button>
+          ) : null}
+        </p>
+      ) : null}
       {creating ? (
         <section id="create-project-panel" aria-label="创建项目">
           <CreateProjectPanel
-            onCreated={() => {
+            onCreated={(externalId) => {
               setCreating(false);
+              setCreatedProjectId(externalId ?? null);
               // 创建后回到未筛选视图，让新项目直接可见。
               updateUrl((prev) => {
                 const next = new URLSearchParams(prev);
@@ -1728,6 +1745,8 @@ export function RunControlBar({
   transport,
   projectId,
   onProgress,
+  llmConfigured,
+  onOpenSettings,
 }: {
   view: ProjectView;
   latest: RunSummary | undefined;
@@ -1735,11 +1754,17 @@ export function RunControlBar({
   transport: Transport;
   projectId: string;
   onProgress: () => void;
+  /** 首跑预告：false=确认未配置才提示；undefined=加载中/未知不打扰。 */
+  llmConfigured?: boolean;
+  onOpenSettings?: () => void;
 }) {
   const stages = view.stages ?? [];
   const passed = stages.filter((stage) => stateOf(stage.state) === 'ok').length;
   const blockText = latest?.block_detail?.message ?? latest?.block_reason ?? null;
   const showNotes = canWrite && Boolean(latest) && latest?.phase_tag !== 'COMPLETED';
+  // 走查修复：新账号没配凭据时，点「继续运行」才撞阻断太晚——点之前就预告。
+  // 只预告不禁用 StepPump（点了阻断卡如实接管）；完成态不再打扰。
+  const showConfigHint = canWrite && llmConfigured === false && latest?.phase_tag !== 'COMPLETED';
   return (
     <div className="run-bar">
       <div className="run-bar-row">
@@ -1766,6 +1791,17 @@ export function RunControlBar({
                 ? '每 15 秒检查更新'
                 : '连接中'}
           </span>
+          {showConfigHint ? (
+            <button
+              type="button"
+              className="status-chip"
+              data-state="blocked"
+              title="点击前往设置配置模型服务"
+              onClick={onOpenSettings}
+            >
+              ⚠ 模型凭据未配置 · 去配置
+            </button>
+          ) : null}
         </div>
         <div className="run-bar-actions">
           {canWrite && latest ? (
@@ -1815,6 +1851,8 @@ function Project({ id }: { id: string }) {
   // 与 Pipeline 分组的 manualOpen 同语义。必须留在 early return 之前
   // （revoked/加载/错误分支会提前 return，hook 数不能随渲染路径变化）。
   const [panelManual, setPanelManual] = useState<boolean | null>(null);
+  // 与设置页共享 ['llm-config'] 缓存，供控制条做首跑凭据预告（hooks 区，early return 之前）。
+  const llmStatus = useLlmConfigStatus();
   const refetch = query.refetch;
 
   useEffect(() => {
@@ -1870,7 +1908,7 @@ function Project({ id }: { id: string }) {
   return (
     <div className="project-layout">
       {/* L2 公开摘要隐藏材料面，文件树同样不暴露文件名。 */}
-      {!l2 ? <FileTree projectId={id} /> : null}
+      {!l2 ? <FileTree projectId={id} writable={canWrite} /> : null}
       <div className="project-main">
       <p>
         <a href="#/console">← 项目列表</a>
@@ -1919,6 +1957,8 @@ function Project({ id }: { id: string }) {
         transport={transport}
         projectId={id}
         onProgress={() => void refetch()}
+        llmConfigured={llmStatus.data?.configured}
+        onOpenSettings={() => updateUrl((prev) => setParam(prev, 'tab', '设置'))}
       />
       <section
         role="tabpanel"

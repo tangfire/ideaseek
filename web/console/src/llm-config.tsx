@@ -23,7 +23,8 @@ export interface LlmConfigStatus {
   validated_at: string | null;
 }
 
-function useLlmConfigStatus() {
+/** 与设置页共享 `['llm-config']` 缓存——项目页的首跑预告也读它。 */
+export function useLlmConfigStatus() {
   return useQuery({
     queryKey: ['llm-config'],
     queryFn: ({ signal }) => requestJson<LlmConfigStatus>(`${APP}/views/llm-config`, signal),
@@ -40,6 +41,7 @@ function useLlmConfigStatus() {
  */
 export function LlmConfigForm({ onSaved, onCancel }: { onSaved?: () => void | Promise<void>; onCancel?: () => void }) {
   const status = useLlmConfigStatus();
+  const client = useQueryClient();
   const [provider, setProvider] = useState('openai');
   const [baseUrl, setBaseUrl] = useState('');
   const [model, setModel] = useState('');
@@ -89,6 +91,9 @@ export function LlmConfigForm({ onSaved, onCancel }: { onSaved?: () => void | Pr
       setBusy(false);
       setSaved(true);
       setApiKey('');
+      // 配置状态全局生效：阻断卡里保存后，run-bar 预告 chip 与设置区
+      // 都必须拿到新状态——任何入口保存都失效同一份 ['llm-config'] 缓存。
+      void client.invalidateQueries({ queryKey: ['llm-config'] });
       await new Promise((resolve) => setTimeout(resolve, 800));
       await onSaved?.();
       return;

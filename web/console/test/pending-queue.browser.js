@@ -78,6 +78,8 @@ async (page) => {
       body = { ok: true, capability: { max_file_bytes: 7 * 1024 * 1024, storage_backend: 'qoder_storage' }, files: [], truncated: false };
     } else if (url.pathname.endsWith('/live')) {
       body = { frames: [] };
+    } else if (url.pathname.endsWith('/views/llm-config')) {
+      body = { ok: true, configured: true, provider: null, base_url: null, model: null, validated_at: null };
     } else if (url.pathname.endsWith('/app/step')) {
       throw new Error('队列测试不应推进真实工作流');
     } else {

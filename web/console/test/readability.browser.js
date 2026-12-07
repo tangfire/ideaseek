@@ -27,10 +27,12 @@ async (page) => {
     };
     else if (url.pathname.endsWith('/views/stage')) body = { ok: true, external_run_id: 'readable-run', stage: 'PAPER_ANALYSIS', tasks: [task], truncated: false };
     else if (url.pathname.endsWith('/views/resources')) body = { ok: true, external_run_id: 'readable-run', tasks: [task], artifacts: [], tasks_truncated: false, artifacts_truncated: false };
-    else if (url.pathname.endsWith('/views/index')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [], provisioning: [], audit: [] };
-    else if (url.pathname.endsWith('/views/commands')) body = { ok: true, commands: [], provisioning: [], audit: [] };
     else if (url.pathname.endsWith('/views/materials')) body = { ok: true, materials: [], truncated: false };
+    else if (url.pathname.endsWith('/views/index')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [] };
+    else if (url.pathname.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
     else if (url.pathname.endsWith('/views/files')) body = { ok: true, capability: { max_file_bytes: 7340032, storage_backend: 'qoder_storage' }, files: [], truncated: false };
+    else if (url.pathname.endsWith('/views/commands')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projection_level: 'full', writable: true, commands: [], provisioning: [] };
+    else if (url.pathname.endsWith('/views/llm-config')) body = { ok: true, configured: true, provider: null, base_url: null, model: null, validated_at: null };
     else throw new Error(`可读性检查不应触发其他请求：${url.pathname}`);
     check(route.request().method() === 'GET', '可读性检查意外执行了写操作');
     await route.fulfill({ json: body });
@@ -103,8 +105,19 @@ async (page) => {
     return { theme, ...result };
   };
   await page.goto('http://127.0.0.1:5174/#/p/readability');
+  // P0 起产出链/实验卡在「材料与成果」页签。
+  await page.getByRole('tab', { name: '材料与成果', exact: true }).click();
   await page.getByRole('heading', { name: '产出链', exact: true }).waitFor();
-  await page.getByRole('button', { name: '4. 论文分析', exact: true }).click();
+    // 产出链检查在材料页签；阶段按钮在概览——切回去。
+  await page.getByRole('tab', { name: '概览', exact: true }).click();
+  // P1 分组：全通过的组默认折叠——先展开全部组头。
+  await page.locator('.flow-group-toggle').first().waitFor({ timeout: 15000 });
+  for (let i = 0; i < 4; i += 1) {
+    const collapsed = page.locator('.flow-group-toggle[aria-expanded="false"]');
+    if ((await collapsed.count()) === 0) break;
+    await collapsed.first().click();
+  }
+await page.getByRole('button', { name: '4. 论文分析', exact: true }).click();
   await page.getByText('已保存的论文摘要', { exact: true }).waitFor();
   const results = [];
   for (const width of [1440, 1024, 900, 768, 390, 320]) {

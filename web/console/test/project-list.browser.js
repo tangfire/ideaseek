@@ -15,8 +15,6 @@ async (page) => {
     const request = route.request(); const url = new URL(request.url());
     let body;
     if (url.pathname.endsWith('/auth/me')) body = { ok: true, username: 'reviewer', owner_id: 'owner' };
-    else if (url.pathname.endsWith('/views/index')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: projects.filter((p) => url.searchParams.has('include_archived') || !p.archived) };
-    else if (url.pathname.endsWith('/views/commands')) body = { ok: true, commands: [], provisioning: [], audit: [] };
     else if (url.pathname.endsWith('/views/project')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projection_level: 'full', writable: true, visibility: 'private',
       project: { external_id: 'active-project', title: '运行项目', question: '问题', strategy: 'standard', autonomy: 'guided', last_sync_at: null },
       runs: [], stages: [], papers: [], ideas: [], experiments: [], claims: [], protocols: [], events: [], unsynced: null };
@@ -31,7 +29,12 @@ async (page) => {
       const project = projects.find((p) => url.pathname.endsWith(`/projects/${p.external_id}/restore`));
       check(project && request.method() === 'POST', '恢复目标错误');
       writes.push({ kind: 'restore', id: project.external_id }); project.archived = false; body = { ok: true };
-    } else {
+    } else if (url.pathname.endsWith('/views/index')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects };
+    else if (url.pathname.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
+    else if (url.pathname.endsWith('/views/files')) body = { ok: true, capability: { max_file_bytes: 7340032, storage_backend: 'qoder_storage' }, files: [], truncated: false };
+    else if (url.pathname.endsWith('/views/commands')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projection_level: 'full', writable: true, commands: [], provisioning: [] };
+    else if (url.pathname.endsWith('/views/llm-config')) body = { ok: true, configured: true, provider: null, base_url: null, model: null, validated_at: null };
+    else {
       const project = projects.find((p) => url.pathname.endsWith(`/projects/${p.external_id}`));
       check(project && project.owned, `未声明的请求：${url.pathname}`);
       writes.push({ kind: request.method(), id: project.external_id });

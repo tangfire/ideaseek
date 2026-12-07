@@ -57,8 +57,6 @@ async (page) => {
     else if (path.endsWith('/views/materials')) body = { ok: true, materials: [], truncated: false };
     else if (path.endsWith('/views/files'))
       body = { ok: true, capability: { max_file_bytes: 7340032, storage_backend: 'qoder_storage' }, files: [], truncated: false };
-    else if (path.endsWith('/views/index')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [] };
-    else if (path.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
     else if (path.endsWith('/views/costs'))
       body = {
         ok: true,
@@ -68,12 +66,15 @@ async (page) => {
     else if (path.endsWith('/views/egress')) body = { ok: true, runs: [] };
     else if (path.endsWith('/views/health')) body = { ok: true, health: null };
     else if (path.endsWith('/views/tokens')) body = { ok: true, tokens: [] };
-    else if (path.endsWith('/views/llm-config')) body = { ok: true, configured: false, provider: null, base_url: null, model: null, validated_at: null };
     else if (path.endsWith('/views/access')) body = { ok: true, grants: [], shares: [] };
     else if (path.endsWith('/app/step') && req.method() === 'POST') {
       steps++;
       body = { ok: true, action: 'claimed', message: `键盘切换后步骤 ${steps}` };
     } else if (path.endsWith('/live')) body = { frames: [] };
+    else if (path.endsWith('/views/index')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [] };
+    else if (path.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
+    else if (path.endsWith('/views/commands')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projection_level: 'full', writable: true, commands: [], provisioning: [] };
+    else if (path.endsWith('/views/llm-config')) body = { ok: true, configured: false, provider: null, base_url: null, model: null, validated_at: null };
     else throw new Error(`未声明的测试请求：${path}`);
     check(req.method() === 'GET' || path.endsWith('/app/step'), '键盘测试意外发起写入');
     await route.fulfill({ json: body });
@@ -114,6 +115,16 @@ async (page) => {
   await current('概览');
   await page.keyboard.press('End');
   await current('协作');
+  // 走查修复后控制条最前多了凭据预告按钮（configured:false fixture）——Tab 序如实包含它。
+  // llm-config 查询可能还没返回：等预告出现在 DOM 里再开始 Tab 序。
+  await page.getByRole('button', { name: /模型凭据未配置/ }).waitFor({ timeout: 15000 });
+  await page.keyboard.press('Tab');
+  check(
+    await page
+      .getByRole('button', { name: /模型凭据未配置/ })
+      .evaluate((el) => document.activeElement === el),
+    'Tab 未首先进入凭据预告',
+  );
   await page.keyboard.press('Tab');
   check(
     await page
@@ -137,6 +148,7 @@ async (page) => {
       .evaluate((el) => document.activeElement === el),
     'Tab 未离开页签进入内容',
   );
+  await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Shift+Tab');

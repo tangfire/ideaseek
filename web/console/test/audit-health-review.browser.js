@@ -38,7 +38,6 @@ async (page) => {
         events: [],
         unsynced: null,
       };
-    else if (path.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
     else if (path.endsWith('/views/costs'))
       body = {
         ok: true,
@@ -63,6 +62,11 @@ async (page) => {
         health: { latest_batch: null, pending_batches: pendingBatches, rejected_reason_distribution: {} },
       };
     } else if (path.endsWith('/live')) body = { frames: [] };
+    else if (path.endsWith('/views/index')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [] };
+    else if (path.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
+    else if (path.endsWith('/views/files')) body = { ok: true, capability: { max_file_bytes: 7340032, storage_backend: 'qoder_storage' }, files: [], truncated: false };
+    else if (path.endsWith('/views/commands')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projection_level: 'full', writable: true, commands: [], provisioning: [] };
+    else if (path.endsWith('/views/llm-config')) body = { ok: true, configured: true, provider: null, base_url: null, model: null, validated_at: null };
     else throw new Error(`评审未声明的请求：${path}`);
     await route.fulfill({ json: body });
   });
@@ -71,6 +75,8 @@ async (page) => {
   await page.goto('http://127.0.0.1:5174/#/p/health-review');
   const audit = page.getByRole('tab', { name: '审计', exact: true });
   await audit.click();
+  // 23d89f6 审计拆小节后同步健康在 Token 节——补一次小节点击（测试早于拆分）。
+  await page.getByRole('tab', { name: 'Token', exact: true }).click();
   const panel = page
     .locator('.panel')
     .filter({ has: page.getByRole('heading', { name: '同步健康', exact: true }) });

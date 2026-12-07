@@ -74,7 +74,13 @@ async (page) => {
       // 与 S1 同款：给"已补充"提示留可见窗口，避免被自动推进的重渲染抢先卸载。
       await new Promise((resolve) => setTimeout(resolve, 300));
       body = { ok: true, action: 'claimed', message: '材料已回填。' };
-    } else throw new Error(`文件旅程不应触发其他请求：${method} ${url.pathname}`);
+    } else if (url.pathname.endsWith('/views/llm-config')) {
+      body = { ok: true, configured: true, provider: null, base_url: null, model: null, validated_at: null };
+    }
+      else if (url.pathname.endsWith('/views/index')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [] };
+      else if (url.pathname.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
+      else if (url.pathname.endsWith('/views/commands')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projection_level: 'full', writable: true, commands: [], provisioning: [] };
+    else throw new Error(`文件旅程不应触发其他请求：${method} ${url.pathname}`);
     await route.fulfill({ json: body });
   });
   await page.routeWebSocket('**/functions/v1/app/live**', () => {});
@@ -84,7 +90,8 @@ async (page) => {
   await page.getByRole('button', { name: '补充论文', exact: true }).click();
   const textarea = page.getByRole('textbox', { name: '论文正文内容' });
   await textarea.waitFor();
-  const fileInput = page.locator('input[type=file]').first();
+  // Fix A 后树里也有上传 input——必须锚定刚打开的分析表单（label 文案）。
+  const fileInput = page.locator('label').filter({ hasText: '或上传文件提取文本' }).locator('input[type=file]');
 
   // 2) 超限文件：选择时就被前端拦下——不发上传请求、不提取、文本框保持为空
   await fileInput.setInputFiles({ name: 'huge.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(8 * 1024 * 1024) });

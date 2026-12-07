@@ -39,7 +39,6 @@ async (page) => {
         events: [],
         unsynced: null,
       };
-    else if (path.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
     else if (path.endsWith('/views/costs'))
       body = {
         ok: true,
@@ -93,12 +92,18 @@ async (page) => {
             ? { ok: true }
             : { ok: true, plain_token: 'test-only-token', message: 'ok' };
     } else if (path.endsWith('/live')) body = { frames: [] };
+    else if (path.endsWith('/views/index')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [] };
+    else if (path.endsWith('/views/approvals')) body = { ok: true, approvals: [] };
+    else if (path.endsWith('/views/files')) body = { ok: true, capability: { max_file_bytes: 7340032, storage_backend: 'qoder_storage' }, files: [], truncated: false };
+    else if (path.endsWith('/views/commands')) body = { ok: true, generated_at: '2026-11-25T00:00:00Z', projection_level: 'full', writable: true, commands: [], provisioning: [] };
+    else if (path.endsWith('/views/llm-config')) body = { ok: true, configured: true, provider: null, base_url: null, model: null, validated_at: null };
     else throw new Error(`未声明的测试请求：${path}`);
     await route.fulfill({ json: body });
   });
   await page.routeWebSocket('**/functions/v1/app/live**', () => {});
   await page.goto('http://127.0.0.1:5174/#/p/credentials');
   await page.getByRole('tab', { name: '审计', exact: true }).click();
+  await page.getByRole('tab', { name: 'Token', exact: true }).click();
   const create = page.getByRole('button', { name: '签发新 Token', exact: true });
   await create.waitFor();
   await create.click();

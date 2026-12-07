@@ -62,6 +62,22 @@ async (page) => {
       await route.fulfill({ json: { ok: true, deleted: 1 } });
       return;
     }
+    if (url.pathname.endsWith('/views/llm-config')) {
+      await route.fulfill({ json: { ok: true, configured: true, provider: null, base_url: null, model: null, validated_at: null } });
+      return;
+    }
+    if (url.pathname.endsWith('/views/index')) {
+      await route.fulfill({ json: { ok: true, generated_at: '2026-11-25T00:00:00Z', projects: [] } });
+      return;
+    }
+    if (url.pathname.endsWith('/views/approvals')) {
+      await route.fulfill({ json: { ok: true, approvals: [] } });
+      return;
+    }
+    if (url.pathname.endsWith('/views/commands')) {
+      await route.fulfill({ json: { ok: true, generated_at: '2026-11-25T00:00:00Z', projection_level: 'full', writable: true, commands: [], provisioning: [] } });
+      return;
+    }
     throw new Error(`S4 旅程不应触发其他请求：${method} ${url.pathname}`);
   });
   await page.routeWebSocket('**/functions/v1/app/live**', () => {});
@@ -71,7 +87,7 @@ async (page) => {
   await panel.getByText('单文件最大 7.0 MB · 当前底座：平台存储', { exact: true }).waitFor();
   await panel.getByText('还没有上传文件。', { exact: true }).waitFor();
 
-  await panel.locator('input[type=file]').setInputFiles({
+  await panel.locator('form[aria-label="上传文件"]').locator('input[type=file]').setInputFiles({
     name: 'sample.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\ns4\n'),
   });
   await panel.getByText('已选择：sample.pdf（12 B）', { exact: true }).waitFor();

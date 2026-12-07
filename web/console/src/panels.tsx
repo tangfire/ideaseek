@@ -82,7 +82,11 @@ function ErrorLine({ error }: { error: Error | null }) {
 
 // --------------------------------------------------------------------------- 创建项目
 
-export function CreateProjectPanel({ onCreated }: { onCreated?: () => void }) {
+export function CreateProjectPanel({
+  onCreated,
+}: {
+  onCreated?: (externalId?: string) => void;
+}) {
   const client = useQueryClient();
   const [name, setName] = useState('');
   const [question, setQuestion] = useState('');
@@ -92,15 +96,19 @@ export function CreateProjectPanel({ onCreated }: { onCreated?: () => void }) {
 
   const mutation = useMutation({
     mutationFn: (commandId: string) =>
-      mutateJson<{ ok: boolean; message?: string; cloud_executed?: boolean }>(`${APP}/projects`, {
-        method: 'POST',
-        body: JSON.stringify({ command_id: commandId, name, question, strategy, autonomy }),
-      }),
+      mutateJson<{ ok: boolean; message?: string; cloud_executed?: boolean; project_external_id?: string }>(
+        `${APP}/projects`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ command_id: commandId, name, question, strategy, autonomy }),
+        },
+      ),
     onSuccess: (data) => {
       if (data.cloud_executed) {
         setNotice('项目已在云端创建。');
         // 只有云端确认建成才收起，待处理的请求保留面板说明。
-        onCreated?.();
+        // 把新项目 id 传出去，列表侧好给「打开项目」直达动作。
+        onCreated?.(data.project_external_id);
       } else {
         setNotice('项目创建中…');
       }
