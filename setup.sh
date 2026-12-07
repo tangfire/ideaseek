@@ -248,14 +248,42 @@ else
       npm "${args[@]}"
     fi
   }
-  # 三级回退：镜像 → 官方源 → 独立安装器（完全绕开 npm registry）。
+  # C1（实测两轮踩过）：装到一半被实例重启打断的 pnpm 留下 ENOTEMPTY 残留，
+  # npm --force 永远删不干净——之后每次重装都在 --version 上段错误循环。
+  # 安装前先手动清掉 global 残留与 bin 链接。
+  clean_broken_pnpm() {
+    local root prefix
+    root="$(npm root -g 2>/dev/null || true)"
+    if [ -n "$root" ] && [ -d "$root/pnpm" ]; then
+      warn "removing broken pnpm at $root/pnpm"
+      rm -rf "$root/pnpm" || true
+    fi
+    prefix="$(npm prefix -g 2>/dev/null || true)"
+    if [ -n "$prefix" ]; then
+      rm -f "$prefix/bin/pnpm" "$prefix/bin/pnpx" 2>/dev/null || true
+    fi
+    hash -r 2>/dev/null || true
+  }
+  # 回退链：多镜像 → 官方源 → 独立安装器（完全绕开 npm registry）。
   # allow-scripts 每级必带：新 npm 默认拦 pnpm 的 postinstall，漏掉就装成
   # "文件在但跑不起来"的半残（实测：EIDLETIMEOUT 后的无 flag 重试踩过）。
+  # C2（实测）：npmmirror 单源在 DSW 上会 EIDLETIMEOUT——腾讯/华为两个同国
+  # 镜像实测可达，逐层试到通为止，不让单源抖动打穿整个引导。
+  clean_broken_pnpm
+  for pnpm_registry in \
+    "$IDEASEEK_NPM_REGISTRY" \
+    "https://mirrors.cloud.tencent.com/npm" \
+    "https://mirrors.huaweicloud.com/repository/npm" \
+    "https://registry.npmjs.org"
+  do
+    # if 条件上下文才安全：`pnpm_ok && break` 在 set -e 下 pnpm_ok 失败会直接退出
+    if pnpm_ok; then break; fi
+    npm_install_pnpm "--allow-scripts=pnpm" "$pnpm_registry" || true
+  done
+  # allow-scripts 标志本身出问题时的无 flag 重试（保持原有救济层）
+  pnpm_ok || npm_install_pnpm "" "https://registry.npmjs.org" || true
   # 第三级只在持久前缀机器上跑，pnpm 落 tools-bin——通用 PATH 钩子每会话
   # 挂载，重启不丢。
-  pnpm_ok || npm_install_pnpm "--allow-scripts=pnpm" "$IDEASEEK_NPM_REGISTRY" || true
-  pnpm_ok || npm_install_pnpm "--allow-scripts=pnpm" "https://registry.npmjs.org" || true
-  pnpm_ok || npm_install_pnpm "" "https://registry.npmjs.org" || true
   if ! pnpm_ok && [ -n "$PERSISTENT_TOOLS_DIR" ] && command -v curl >/dev/null 2>&1; then
     warn "npm registries unreachable — standalone installer → $PERSISTENT_TOOLS_DIR/bin"
     PnpmInstallScript="/tmp/ideaseek-pnpm-install.sh"
